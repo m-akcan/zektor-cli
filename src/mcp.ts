@@ -151,6 +151,17 @@ async function postgresInstance(id: number): Promise<Instance> {
     return instance
 }
 
+/** Parameters and extensions are Postgres settings; a cache has neither. */
+async function postgresOnly(id: number, what: string): Promise<Instance> {
+    const instance = await api.getInstance(id)
+    const product = instance.pricingTier?.product
+
+    if (product && product !== 'postgres')
+        throw new Error(`${instance.name} runs ${product}. ${what} are a PostgreSQL feature.`)
+
+    return instance
+}
+
 export async function startMcpServer(): Promise<void> {
     // Belt and braces for rule 1. Anything that reaches for console.log — a
     // dependency, a future edit here — lands on stderr instead of corrupting the
@@ -173,6 +184,10 @@ export async function startMcpServer(): Promise<void> {
                 'queued; poll get_action with it until status is "Success" or "Failure". On ' +
                 'Failure, errorMessage says why. A new instance is usable once its status reads ' +
                 '"active"; creating takes about a minute.\n\n' +
+                'Postgres settings: get_parameters lists the ones that can be changed, with ranges ' +
+                'that follow the plan; set_parameters applies changes by reload, without a ' +
+                'restart, and returns an actionId. list_extensions, install_extension and ' +
+                'remove_extension work per database.\n\n' +
                 'Storage tools apply to PostgreSQL only. PostgreSQL passwords are never ' +
                 'retrievable: they are shown once when a role is created or rotated and are ' +
                 'not stored, so get_connection returns a usable connection string for caches ' +
@@ -238,7 +253,7 @@ export async function startMcpServer(): Promise<void> {
         {
             title: 'Check background work',
             description:
-                'How the background work started by create_instance, scale_instance or ' +
+                'How the background work started by create_instance, scale_instance, set_parameters or ' +
                 'resize_storage is going, by the actionId they return. status is "Running", ' +
                 '"Success" or "Failure"; on Failure, errorMessage says why. While it is Running, ' +
                 'call this again every few seconds.',
@@ -247,7 +262,7 @@ export async function startMcpServer(): Promise<void> {
                     .number()
                     .int()
                     .positive()
-                    .describe('actionId from create_instance, scale_instance or resize_storage'),
+                    .describe('actionId from create_instance, scale_instance, set_parameters or resize_storage'),
             },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
@@ -263,6 +278,171 @@ export async function startMcpServer(): Promise<void> {
                     startedAt: action.startedAt,
                     finishedAt: action.finishedAt ?? null,
                 }
+            })
+    )
+
+    server.registerTool(
+        'get_parameters',
+        {
+            title: 'Read a PostgreSQL database\'s settings',
+            description:
+                'The Postgres settings that can be changed on this instance (timeouts, memory, ' +
+                'planner, autovacuum, slow-statement logging), each with its current value, ' +
+                'Postgres\' default, and the range its plan allows. Durations are in ms and ' +
+                'memory in kB; booleans are 1 or 0. `off` is a value outside the range that ' +
+                'turns the setting off. `refused` says why they can\'t be changed right now.',
+            inputSchema: { id: instanceId },
+            annotations: { readOnlyHint: true, openWorldHint: true },
+        },
+        async ({ id }) =>
+            guarded(async () => {
+                await postgresOnly(id, 'Parameters')
+                const result = await api.getParameters(id)
+                return {
+                    refused: result.refused,
+                    parameters: result.parameters.map(p => ({
+                        name: p.name,
+                        group: p.group,
+                        unit: p.kind === 'duration' ? 'ms' : p.kind === 'memory' ? 'kB' : p.kind === 'bool' ? 'on/off' : null,
+                        value: p.value,
+                        default: p.default,
+                        min: p.min,
+                        max: p.max,
+                        off: p.off,
+                        overridden: p.overridden,
+                    })),
+                }
+            })
+    )
+
+    server.registerTool(
+        'set_parameters',
+        {
+            title: 'Change a PostgreSQL database\'s settings',
+            description:
+                'Changes settings from get_parameters on a running database. Each value is a ' +
+                'number in the setting\'s unit (ms, kB, or as is), "on" / "off" for booleans, or ' +
+                'null to go back to Postgres\' default. Settings left out keep their value.\n\n' +
+                'Applied by reload, without a restart, and read back: if Postgres doesn\'t take a ' +
+                'value, the old settings stay. A timeout applies to every session of the ' +
+                'database, so a short statement_timeout can cancel the application\'s own long ' +
+                'queries. Returns an actionId; poll get_action until "Success" or "Failure".',
+            inputSchema: {
+                id: instanceId,
+                changes: z
+                    .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+                    .describe('Setting name → new value, or null for the default'),
+                confirm_name: confirmName,
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ id, changes, confirm_name }) =>
+            guarded(async () => {
+                const instance = await postgresOnly(id, 'Parameters')
+
+                if (confirm_name !== instance.name)
+                    throw new Error(
+                        `confirm_name "${confirm_name}" does not match instance #${id}, which is ` +
+                            `"${instance.name}". Nothing was changed.`
+                    )
+
+                if (Object.keys(changes).length === 0) throw new Error('No changes given.')
+
+                const body = Object.fromEntries(
+                    Object.entries(changes).map(([name, value]) => [
+                        name,
+                        value === null ? null : typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value),
+                    ])
+                )
+                const action = await api.updateParameters(id, body)
+
+                return {
+                    instanceId: instance.id,
+                    actionId: action.id,
+                    changes: body,
+                    status: 'queued',
+                    note:
+                        'Queued, not done. Poll get_action with actionId until status is "Success" or ' +
+                        '"Failure"; on Failure the database keeps the settings it had and errorMessage ' +
+                        'names what Postgres didn\'t take.',
+                }
+            })
+    )
+
+    server.registerTool(
+        'list_extensions',
+        {
+            title: 'List a PostgreSQL database\'s extensions',
+            description:
+                'The extensions one database of an instance can use, and which are installed. ' +
+                'tier "trusted" ones are installed as the database owner into public; "on_request" ' +
+                'ones (vector among them) into a schema named extensions that is on the search ' +
+                'path; "locked" ones are always there. Also lists the instance\'s databases.',
+            inputSchema: {
+                id: instanceId,
+                database: z.string().optional().describe('Database name. Defaults to postgres.'),
+            },
+            annotations: { readOnlyHint: true, openWorldHint: true },
+        },
+        async ({ id, database }) =>
+            guarded(async () => {
+                await postgresOnly(id, 'Extensions')
+                return await api.getExtensions(id, database)
+            })
+    )
+
+    server.registerTool(
+        'install_extension',
+        {
+            title: 'Install a PostgreSQL extension',
+            description:
+                'Installs an extension from list_extensions into one database. Takes a second or ' +
+                'two; nothing restarts. Anything not on that list is refused.',
+            inputSchema: {
+                id: instanceId,
+                name: z.string().min(1).describe('Extension name, as list_extensions gives it'),
+                database: z.string().optional().describe('Database name. Defaults to postgres.'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ id, name, database }) =>
+            guarded(async () => {
+                await postgresOnly(id, 'Extensions')
+                const db = database ?? 'postgres'
+                await api.installExtension(id, name, db)
+                return { instanceId: id, database: db, extension: name, installed: true }
+            })
+    )
+
+    server.registerTool(
+        'remove_extension',
+        {
+            title: 'Remove a PostgreSQL extension',
+            description:
+                'Drops an extension from one database. Never cascades: while a table, index or ' +
+                'function uses it, Postgres refuses and the reason comes back. Code that calls ' +
+                'its functions stops working.',
+            inputSchema: {
+                id: instanceId,
+                name: z.string().min(1).describe('Extension name'),
+                database: z.string().optional().describe('Database name. Defaults to postgres.'),
+                confirm_name: confirmName,
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+        },
+        async ({ id, name, database, confirm_name }) =>
+            guarded(async () => {
+                const instance = await postgresOnly(id, 'Extensions')
+
+                if (confirm_name !== instance.name)
+                    throw new Error(
+                        `confirm_name "${confirm_name}" does not match instance #${id}, which is ` +
+                            `"${instance.name}". Nothing was removed.`
+                    )
+
+                const db = database ?? 'postgres'
+                await api.removeExtension(id, name, db)
+                return { instanceId: id, database: db, extension: name, removed: true }
             })
     )
 

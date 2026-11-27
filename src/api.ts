@@ -289,11 +289,57 @@ const ACTION_COMMANDS = [
     'VolumeAdminMigration',
     'BackupCreate',
     'BackupRestore',
+    'InstanceCnpgMigration',
+    'ServerRescale',
+    'InstanceStoragePoolMove',
+    'HaClusterCreation',
+    'InstanceServerMove',
+    'InstanceParameters',
 ]
 
 /** A name for an enum value, whether the API sent the number or the name itself. */
 const enumName = (names: readonly string[], value: number | string) =>
     typeof value === 'number' ? (names[value] ?? String(value)) : value
+
+/**
+ * One Postgres setting a customer may change. Durations are in ms, memory in kB,
+ * booleans 1 / 0. `min` and `max` follow the instance's plan.
+ */
+export interface Parameter {
+    name: string
+    group: string
+    kind: 'duration' | 'memory' | 'integer' | 'real' | 'bool'
+    value: number
+    default: number
+    min: number
+    max: number
+    /** A value outside min–max that also means something, usually "off". */
+    off: number | null
+    overridden: boolean
+}
+
+export interface Parameters {
+    parameters: Parameter[]
+    /** Why they can't be changed right now; null when they can. */
+    refused: string | null
+}
+
+export interface Extension {
+    name: string
+    description: string
+    version: string
+    installed: boolean
+    /** trusted: the owner installs and drops it. on_request: installed by us into `extensions`. locked: always there. */
+    tier: 'trusted' | 'on_request' | 'locked'
+    schema: string | null
+}
+
+export interface Extensions {
+    databases: string[]
+    database: string
+    extensions: Extension[]
+    refused: string | null
+}
 
 export interface StorageSettings {
     enableAutoScale?: boolean
@@ -532,6 +578,30 @@ export const api = {
 
     updateStorageSettings: (id: number | string, settings: StorageSettings) =>
         request<Instance>(`/api/instances/${id}/storage`, { method: 'PATCH', body: settings }),
+
+    getParameters: (id: number | string) => request<Parameters>(`/api/instances/${id}/parameters`),
+
+    /** Each change is a value (ms, kB, a number, on / off) or null for Postgres' default. Applied by a background action. */
+    updateParameters: (id: number | string, changes: Record<string, string | null>) =>
+        request<ActionResult>(`/api/instances/${id}/parameters`, { method: 'PUT', body: { changes } }),
+
+    getExtensions: (id: number | string, database?: string) =>
+        request<Extensions>(
+            `/api/instances/${id}/extensions${database ? `?database=${encodeURIComponent(database)}` : ''}`
+        ),
+
+    installExtension: (id: number | string, name: string, database: string) =>
+        request<void>(
+            `/api/instances/${id}/extensions/${encodeURIComponent(name)}?database=${encodeURIComponent(database)}`,
+            { method: 'POST' }
+        ),
+
+    /** Never cascades: Postgres refuses while anything depends on it, and that reason comes back. */
+    removeExtension: (id: number | string, name: string, database: string) =>
+        request<void>(
+            `/api/instances/${id}/extensions/${encodeURIComponent(name)}?database=${encodeURIComponent(database)}`,
+            { method: 'DELETE' }
+        ),
 
     getAction: async (id: number | string): Promise<Action> => {
         const action = await request<Omit<Action, 'status' | 'command'> & { status: number | string; command: number | string }>(

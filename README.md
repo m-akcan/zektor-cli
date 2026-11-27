@@ -199,7 +199,7 @@ For Claude Code, `claude mcp add zektor -- npx -y zektor mcp` does the same thin
 |---|---|
 | `create_trial_database` | only when **no token** is configured: a free database for an hour, with a claim link to give the user |
 | `whoami`, `list_instances`, `get_instance` | read-only |
-| `get_action` | read-only; how the background work started by `create_instance`, `scale_instance` or `resize_storage` went, by the `actionId` they return |
+| `get_action` | read-only; how the background work started by `create_instance`, `scale_instance`, `set_parameters` or `resize_storage` went, by the `actionId` they return |
 | `list_plans`, `list_regions` | read-only; call these before creating rather than guessing a name |
 | `get_connection` | read-only, **returns a live password** for caches |
 | `get_storage` | read-only, PostgreSQL; size, usage and what is billed above the plan |
@@ -207,6 +207,9 @@ For Claude Code, `claude mcp add zektor -- npx -y zektor mcp` does the same thin
 | `scale_instance` | changes the bill; scaling down can leave an instance short of memory, and keeps its storage, billing the GB above the smaller plan |
 | `resize_storage` | PostgreSQL; grows storage, which can't be undone; GB above the plan are billed |
 | `set_autoscale` | PostgreSQL; turns automatic growth on or off, up to a limit |
+| `get_parameters`, `list_extensions` | read-only, PostgreSQL; the settings that can be changed with their plan's ranges, and each database's extensions |
+| `set_parameters` | PostgreSQL; changes settings by reload, no restart; a value Postgres doesn't take leaves the old ones |
+| `install_extension`, `remove_extension` | PostgreSQL, per database; removing never cascades |
 | `delete_instance` | **off by default** — see below |
 
 ### Guardrails
