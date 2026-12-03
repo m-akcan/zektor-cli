@@ -1,6 +1,6 @@
 {
   "name": "zektor",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "mcpName": "io.github.m-akcan/zektor",
   "description": "Command-line client for Zektor.io managed databases and caches",
   "license": "MIT",
