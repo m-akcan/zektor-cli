@@ -89,10 +89,8 @@ const gb = (mb?: number | null) => (mb == null ? undefined : Math.round((mb / 10
  * The list view. Full instances carry their whole pricing tier including every
  * docker image, which is a lot of context to spend on "which ones do I have".
  *
- * `connectionString` is dropped on purpose. The CLI's `show` withholds it for
- * the same reason — it contains a live password, and a credential should arrive
- * only from the call that exists to fetch one, never as a side effect of asking
- * what is running.
+ * No credentials: they arrive only from the call that exists to fetch one
+ * (get_connection), never as a side effect of asking what is running.
  */
 const summarise = (i: Instance) => ({
     id: i.id,

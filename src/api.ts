@@ -230,7 +230,6 @@ export interface Instance {
     port: number
     createdAt: string
     location: string
-    connectionString: string
     pricingTier: PricingTier
     /** For an instance in error, why creating it failed. Absent on older APIs. */
     failureMessage?: string | null
