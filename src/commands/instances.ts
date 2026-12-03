@@ -48,12 +48,6 @@ export async function show(id: string, opts: { json?: boolean }): Promise<void> 
     ]
 
     for (const [key, value] of rows) data(`${key.padEnd(9)} ${value}`, false)
-
-    // The connection string carries the password. Printing it on `show` would
-    // put a live credential into scrollback and CI logs for anyone who ran the
-    // command to check a status; `connect` is the deliberate path to it.
-    if (instance.connectionString)
-        info('\nConnection string not shown. Use `zektor connect` to open a session.')
 }
 
 /**
