@@ -17,7 +17,7 @@ function running(c: LiveConnection): string {
 function describe(c: LiveConnection): string {
     const query = (c.query ?? '').replace(/\s+/g, ' ').trim()
     const short = query.length > 80 ? query.slice(0, 79) + '…' : query
-    return [String(c.pid), c.state ?? '', running(c), c.user, c.app ?? '', c.clientAddress ?? '', short].filter(Boolean).join('  ')
+    return [String(c.pid), c.state ?? '', running(c), c.user, c.app ?? '', short].filter(Boolean).join('  ')
 }
 
 export async function connectionsList(id: string, options: { json?: boolean }): Promise<void> {

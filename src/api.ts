@@ -448,13 +448,12 @@ export interface CreateTokenRequest {
 }
 
 /** `POST /api/trial`: a Postgres database for the next hour, no account needed. */
-/** One client connection to a PostgreSQL database, from pg_stat_activity on the primary. */
+/** One client connection to a PostgreSQL database, from pg_stat_activity on the primary: that database's only. */
 export interface LiveConnection {
     pid: number
     /** The role, without its `.zk<id>` suffix. */
     user: string
     app: string | null
-    clientAddress: string | null
     state: string | null
     queryStart: string | null
     waitEventType: string | null
@@ -623,7 +622,10 @@ export const api = {
             { method: 'DELETE' }
         ),
 
-    /** The database's client connections; the platform's own and other databases' are left out. */
+    /**
+     * The database's client connections on the primary; the platform's own, other databases' and
+     * replicas' are left out. Needs instances:write, since statements can carry values.
+     */
     listConnections: (id: number | string) => request<LiveConnection[]>(`/api/instances/${id}/connections/live`),
 
     /** Cancels the connection's running statement (pg_cancel_backend); the connection stays. */
