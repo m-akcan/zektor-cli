@@ -243,6 +243,8 @@ export interface Instance {
     canBranch?: boolean
     /** Whether its storage can grow: false on such a legacy database, or while growing is off. Absent before 3.22. */
     storageGrowable?: boolean
+    /** While true, deleting it is refused. Never true for a branch or a cache. Absent on older APIs. */
+    deletionProtection?: boolean
 
     // Postgres storage. Absent on caches, which are sized by their plan.
     dbStorageLimitMb?: number | null
@@ -544,6 +546,10 @@ export const api = {
 
     deleteInstance: (id: number | string) =>
         request<void>(`/api/instances/${id}`, { method: 'DELETE' }),
+
+    /** Deletion protection on or off. In a team account only an admin may change it. */
+    setDeletionProtection: (id: number | string, on: boolean) =>
+        request<Instance>(`/api/instances/${id}/deletion-protection`, { method: 'PUT', body: { on } }),
 
     /**
      * Plans, including which engine versions each one can run.

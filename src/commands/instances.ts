@@ -45,9 +45,16 @@ export async function show(id: string, opts: { json?: boolean }): Promise<void> 
         ['location', instance.location ?? ''],
         ['port', String(instance.port ?? '')],
         ['created', instance.createdAt ?? ''],
+        ...(instance.deletionProtection ? ([['protected', 'yes: deleting is refused']] as [string, string][]) : []),
     ]
 
     for (const [key, value] of rows) data(`${key.padEnd(9)} ${value}`, false)
+}
+
+/** `zektor db protect <id>` and `zektor db unprotect <id>`: deletion protection on or off. */
+export async function protect(id: string, on: boolean): Promise<void> {
+    const instance = await api.setDeletionProtection(id, on)
+    info(`Deletion protection is ${on ? 'on' : 'off'} for ${instance.name} (#${instance.id}).`)
 }
 
 /**
@@ -58,6 +65,7 @@ export async function show(id: string, opts: { json?: boolean }): Promise<void> 
  */
 export async function remove(id: string, opts: { yes?: boolean }): Promise<void> {
     const instance = await api.getInstance(id)
+    if (instance.deletionProtection) fail('Turn off deletion protection first.')
 
     if (!opts.yes) {
         if (!process.stdin.isTTY)
