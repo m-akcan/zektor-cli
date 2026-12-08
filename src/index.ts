@@ -9,6 +9,7 @@ import { logout } from './commands/logout.js'
 import { whoami } from './commands/whoami.js'
 import { tryTrial } from './commands/try.js'
 import { tokensCreate, tokensList, tokensRevoke } from './commands/tokens.js'
+import { connectionsCancel, connectionsList, connectionsTerminate } from './commands/connections.js'
 import { ApiError, NotAuthenticatedError } from './api.js'
 import { fail } from './output.js'
 import { VERSION } from './version.js'
@@ -158,6 +159,33 @@ storage
     .option('--json', 'Emit JSON on stdout')
     .action(async (id, options) => {
         await storageAutoscale(id, options)
+    })
+
+const connections = program
+    .command('connections')
+    .description("PostgreSQL client connections: list them, cancel one's query, terminate one")
+
+connections
+    .command('list <id>')
+    .description("List the database's client connections")
+    .option('--json', 'Emit JSON on stdout')
+    .action(async (id, options) => {
+        await connectionsList(id, options)
+    })
+
+connections
+    .command('cancel <id> <pid>')
+    .description("Cancel a connection's running query; the connection stays")
+    .action(async (id, pid) => {
+        await connectionsCancel(id, pid)
+    })
+
+connections
+    .command('terminate <id> <pid>')
+    .description('End a connection; its open transaction is rolled back')
+    .option('--yes', 'Skip the confirmation prompt')
+    .action(async (id, pid, options) => {
+        await connectionsTerminate(id, pid, options)
     })
 
 /**
