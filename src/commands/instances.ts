@@ -65,6 +65,7 @@ export async function protect(id: string, on: boolean): Promise<void> {
  */
 export async function remove(id: string, opts: { yes?: boolean }): Promise<void> {
     const instance = await api.getInstance(id)
+    if (instance.deletionProtection) fail('Turn off deletion protection first.')
 
     if (!opts.yes) {
         if (!process.stdin.isTTY)
