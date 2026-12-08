@@ -60,6 +60,7 @@ environment variable is overriding the account you logged in as.
 | `zektor show <id>` | Show one instance |
 | `zektor db create` / `zektor cache create` | Provision a database or cache |
 | `zektor delete <id>` | Delete an instance. Asks you to type its name; `--yes` skips that. |
+| `zektor db protect <id>` / `zektor db unprotect <id>` | Deletion protection on or off: while it is on, deleting the database is refused |
 | `zektor connect <id>` | Open `redis-cli` against a cache |
 | `zektor scale <id> --tier=…` | Move an instance to another plan |
 | `zektor storage show\|resize\|autoscale <id>` | Postgres storage: see what it costs, grow it, and set automatic growth (see below) |
