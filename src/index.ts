@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { Command, Option } from 'commander'
 import { create } from './commands/create.js'
-import { connect, list, remove, show } from './commands/instances.js'
+import { connect, list, protect, remove, show } from './commands/instances.js'
 import { scale } from './commands/scale.js'
 import { storageAutoscale, storageResize, storageShow } from './commands/storage.js'
 import { login } from './commands/login.js'
@@ -85,6 +85,18 @@ function addCreate(parent: Command, group: 'database' | 'cache') {
 
 const db = program.command('db').description('Managed databases')
 addCreate(db, 'database')
+
+db.command('protect <id>')
+    .description('Turn deletion protection on: deleting the database is refused until it is off')
+    .action(async (id) => {
+        await protect(id, true)
+    })
+
+db.command('unprotect <id>')
+    .description('Turn deletion protection off')
+    .action(async (id) => {
+        await protect(id, false)
+    })
 
 const cache = program.command('cache').description('Managed caches')
 addCreate(cache, 'cache')
