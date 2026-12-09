@@ -115,6 +115,24 @@ shape instead — the password is shown once when a role is created or rotated a
 the server never stores it, so there is no credential for the CLI to fetch.
 Create or rotate a role in the dashboard first.
 
+### Live connections
+
+```bash
+zektor connections list 42
+zektor connections cancel 42 4242
+zektor connections terminate 42 4242
+```
+
+PostgreSQL only. `list` shows each client connection to the database on the
+primary: pid, state, how long its statement has run, user, app and the
+statement. Other databases and read-only connections to replicas aren't listed.
+Since statements can carry values, listing needs an `instances:write` token, as
+cancelling and terminating do. `cancel` stops
+a connection's running statement and leaves the connection open; `terminate`
+ends the connection and rolls back its open transaction, after you type the pid
+(`--yes` skips that). Connections of other databases and the platform's own are
+neither listed nor touched.
+
 ### Scaling and storage
 
 ```bash
@@ -206,6 +224,8 @@ For Claude Code, `claude mcp add zektor -- npx -y zektor mcp` does the same thin
 | `get_parameters`, `list_extensions` | read-only, PostgreSQL; the settings that can be changed with their plan's ranges, and each database's extensions |
 | `set_parameters` | PostgreSQL; changes settings by reload, no restart; a value Postgres doesn't take leaves the old ones |
 | `install_extension`, `remove_extension` | PostgreSQL, per database; removing never cascades |
+| `list_connections` | read-only, PostgreSQL, needs `instances:write`; the database's client connections on the primary with their pid, state and statement |
+| `cancel_query`, `terminate_connection` | PostgreSQL; cancels a connection's running statement, or ends the connection and rolls back its transaction |
 | `delete_instance` | **off by default** — see below |
 
 ### Guardrails
@@ -217,7 +237,7 @@ caller is a model, so that guard is translated rather than dropped.
 - **`delete_instance` is not registered unless `ZEKTOR_MCP_ALLOW_DESTRUCTIVE=1`
   is set.** By default the tool does not appear in the list at all, so the worst
   a confused or injected instruction achieves is spending money, not losing data.
-- **`scale_instance`, `resize_storage` and `delete_instance` require a `confirm_name` argument**
+- **`scale_instance`, `resize_storage`, `terminate_connection` and `delete_instance` require a `confirm_name` argument**
   that must match the instance's real name. It can only be filled in by having
   actually looked the instance up, which is the property the typed-name prompt
   had.

@@ -448,6 +448,20 @@ export interface CreateTokenRequest {
 }
 
 /** `POST /api/trial`: a Postgres database for the next hour, no account needed. */
+/** One client connection to a PostgreSQL database, from pg_stat_activity on the primary: that database's only. */
+export interface LiveConnection {
+    pid: number
+    /** The role, without its `.zk<id>` suffix. */
+    user: string
+    app: string | null
+    state: string | null
+    queryStart: string | null
+    waitEventType: string | null
+    waitEvent: string | null
+    /** The current or last statement, cut at 1024 characters. */
+    query: string | null
+}
+
 export interface TrialDatabase {
     connectionString: string
     /** ISO time. The password stops working then; the data stays until `claimUntil`. */
@@ -607,6 +621,20 @@ export const api = {
             `/api/instances/${id}/extensions/${encodeURIComponent(name)}?database=${encodeURIComponent(database)}`,
             { method: 'DELETE' }
         ),
+
+    /**
+     * The database's client connections on the primary; the platform's own, other databases' and
+     * replicas' are left out. Needs instances:write, since statements can carry values.
+     */
+    listConnections: (id: number | string) => request<LiveConnection[]>(`/api/instances/${id}/connections/live`),
+
+    /** Cancels the connection's running statement (pg_cancel_backend); the connection stays. */
+    cancelConnection: (id: number | string, pid: number) =>
+        request<void>(`/api/instances/${id}/connections/${pid}/cancel`, { method: 'POST' }),
+
+    /** Ends the connection (pg_terminate_backend); its open transaction is rolled back. */
+    terminateConnection: (id: number | string, pid: number) =>
+        request<void>(`/api/instances/${id}/connections/${pid}/terminate`, { method: 'POST' }),
 
     getAction: async (id: number | string): Promise<Action> => {
         const action = await request<Omit<Action, 'status' | 'command'> & { status: number | string; command: number | string }>(
