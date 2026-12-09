@@ -48,6 +48,17 @@ export function imageVersion(image?: string | null): string {
     return tag.match(/^\d+(?:\.\d+)*/)?.[0] ?? tag
 }
 
+/** `17.12` after `17.6`: numeric parts compared in order. */
+function compareVersions(a: string, b: string): number {
+    const pa = a.split('.').map(Number)
+    const pb = b.split('.').map(Number)
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const d = (pa[i] ?? 0) - (pb[i] ?? 0)
+        if (d !== 0) return d
+    }
+    return 0
+}
+
 /** Plan by name, within one product group, listing the alternatives on a miss. */
 export function resolveTier(tiers: PricingTier[], group: string, name: string): PricingTier {
     const withinGroup = tiers.filter((t) => t.productGroup === group)
@@ -64,9 +75,9 @@ export function resolveTier(tiers: PricingTier[], group: string, name: string): 
 /**
  * `postgres@17` → the tier's docker image id, or undefined to take the default.
  *
- * Accepts a major version as shorthand: `17` matches `17.6`, because that is how
- * people say it and the dashboard offers one option per parsed version anyway.
- * Requiring `@17.6` would mean reading the image reference to type the flag.
+ * Accepts a major version as shorthand: `17` takes the plan's newest 17 minor, as the
+ * dashboard does, because that is how people say it. Requiring `@17.12` would mean
+ * reading the image reference to type the flag. An exact version gets that version.
  *
  * The engine itself is implied by the plan, so a mismatch is a user error worth
  * naming rather than ignoring.
@@ -84,10 +95,11 @@ export function resolveEngine(tier: PricingTier, engine?: string): number | unde
 
     if (!version) return undefined
 
-    const image = tier.dockerImages.find((i) => {
-        const parsed = imageVersion(i.version)
-        return parsed === version || parsed.startsWith(`${version}.`)
-    })
+    const image =
+        tier.dockerImages.find((i) => imageVersion(i.version) === version) ??
+        tier.dockerImages
+            .filter((i) => imageVersion(i.version).startsWith(`${version}.`))
+            .sort((a, b) => compareVersions(imageVersion(b.version), imageVersion(a.version)))[0]
 
     if (!image)
         throw new ResolutionError(
