@@ -296,6 +296,9 @@ const ACTION_COMMANDS = [
     'HaClusterCreation',
     'InstanceServerMove',
     'InstanceParameters',
+    'InstanceExtensionImage',
+    'InstanceMajorUpgrade',
+    'InstanceMinorUpgrade',
 ]
 
 /** A name for an enum value, whether the API sent the number or the name itself. */
