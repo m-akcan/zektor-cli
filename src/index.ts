@@ -4,6 +4,7 @@ import { create } from './commands/create.js'
 import { connect, list, protect, remove, show } from './commands/instances.js'
 import { scale } from './commands/scale.js'
 import { storageAutoscale, storageResize, storageShow } from './commands/storage.js'
+import { importCancel, importCheck, importStart, importStatus, importSwitch } from './commands/import.js'
 import { login } from './commands/login.js'
 import { logout } from './commands/logout.js'
 import { whoami } from './commands/whoami.js'
@@ -209,6 +210,57 @@ connections
  * cannot use this to widen itself, only to hand something narrower to whatever
  * it spawns. Revoking a token revokes everything it minted.
  */
+const imports = program
+    .command('import')
+    .description(
+        'Move a Postgres database in from another provider, live. The connection string is read from ' +
+            'ZEKTOR_IMPORT_SOURCE or stdin.'
+    )
+
+imports
+    .command('check <id>')
+    .description('Connect to the other database and say whether it can be imported into this empty one')
+    .option('--json', 'Emit JSON on stdout')
+    .action(async (id, options) => {
+        await importCheck(id, options)
+    })
+
+imports
+    .command('start <id>')
+    .description('Start the live copy: schema, rows, then it follows writes until you switch')
+    .option('--allow-replica-identity-full', 'Set REPLICA IDENTITY FULL on tables without a primary key in the other database')
+    .option('--json', 'Emit JSON on stdout')
+    .action(async (id, options) => {
+        await importStart(id, options)
+    })
+
+imports
+    .command('status <id>')
+    .description('Show the latest import')
+    .option('--wait', 'Wait until every table is copied, or it ends')
+    .option('--json', 'Emit JSON on stdout')
+    .action(async (id, options) => {
+        await importStatus(id, options)
+    })
+
+imports
+    .command('switch <id>')
+    .description('Make the other database read-only, wait for the last write, compare, and switch')
+    .option('--app-stopped', "Your app is stopped (needed when the other database's user doesn't own it)")
+    .option('--wait', 'Wait until the switch is done; exit non-zero if it is not')
+    .option('--json', 'Emit JSON on stdout')
+    .action(async (id, options) => {
+        await importSwitch(id, options)
+    })
+
+imports
+    .command('cancel <id>')
+    .description('End the import; the tables copied so far are removed here')
+    .option('--json', 'Emit JSON on stdout')
+    .action(async (id, options) => {
+        await importCancel(id, options)
+    })
+
 const tokens = program.command('tokens').description('Personal access tokens')
 
 tokens

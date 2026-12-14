@@ -192,6 +192,11 @@ export async function startMcpServer(): Promise<void> {
                 'Live connections (PostgreSQL): list_connections shows each client connection ' +
                 "with its pid; cancel_query cancels a connection's running statement, " +
                 'terminate_connection ends the connection and rolls back its open transaction.\n\n' +
+                'Importing (PostgreSQL): check_import connects to another Postgres (Neon, Supabase, ' +
+                'RDS) and says whether it can be moved into an empty Zektor database; start_import ' +
+                'copies it live; get_import shows progress; switch_import, once every table is ' +
+                'copied, makes the other database read-only and this one the one to use; ' +
+                'cancel_import ends it.\n\n' +
                 'Storage tools apply to PostgreSQL only. PostgreSQL passwords are never ' +
                 'retrievable: they are shown once when a role is created or rotated and are ' +
                 'not stored, so get_connection returns a usable connection string for caches ' +
@@ -1038,6 +1043,114 @@ export async function startMcpServer(): Promise<void> {
                         'expiresAt, so long-running work should mint a fresh one rather than ' +
                         'caching this past its expiry.',
                 }
+            })
+    )
+
+    const connectionString = z
+        .string()
+        .describe('Connection string of the database to import, postgresql://user:password@host:5432/dbname')
+
+    server.registerTool(
+        'check_import',
+        {
+            title: 'Check an import',
+            description:
+                'Connects from the Zektor database to another PostgreSQL and says whether it can be ' +
+                'imported live: versions, size, logical replication, tables without a primary key ' +
+                '(listed in tablesWithoutKey, which need allow_replica_identity_full on start), ' +
+                'extensions. Writes nothing anywhere. The Zektor database must be empty.',
+            inputSchema: { id: instanceId, connection_string: connectionString },
+            annotations: { readOnlyHint: true, openWorldHint: true },
+        },
+        async ({ id, connection_string }) => guarded(() => api.checkImport(id, connection_string))
+    )
+
+    server.registerTool(
+        'start_import',
+        {
+            title: 'Start an import',
+            description:
+                'Starts copying another PostgreSQL into this empty Zektor database by logical ' +
+                'replication: schema, then the rows, then it follows live writes until ' +
+                'switch_import. Creates a publication and a replication slot on the other ' +
+                'database. Run check_import first. Poll get_import until it follows with every ' +
+                'table copied.',
+            inputSchema: {
+                id: instanceId,
+                connection_string: connectionString,
+                allow_replica_identity_full: z
+                    .boolean()
+                    .default(false)
+                    .describe('Allow REPLICA IDENTITY FULL on the tables check_import listed as without a key'),
+                confirm_name: confirmName,
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+        },
+        async ({ id, connection_string, allow_replica_identity_full, confirm_name }) =>
+            guarded(async () => {
+                const instance = await api.getInstance(id)
+                if (confirm_name !== instance.name)
+                    throw new Error(`confirm_name "${confirm_name}" does not match instance #${id}, which is "${instance.name}". Nothing was started.`)
+                return api.startImport(id, connection_string, allow_replica_identity_full)
+            })
+    )
+
+    server.registerTool(
+        'get_import',
+        {
+            title: 'Show an import',
+            description:
+                "The latest import into a database: status (starting, following, switching, done, " +
+                'failed, cancelled), tables copied of total, bytes behind, and after a switch what it ' +
+                'compared and how long writes paused. null when it has had none.',
+            inputSchema: { id: instanceId },
+            annotations: { readOnlyHint: true, openWorldHint: true },
+        },
+        async ({ id }) => guarded(async () => (await api.getImport(id)) ?? null)
+    )
+
+    server.registerTool(
+        'switch_import',
+        {
+            title: 'Switch to the imported database',
+            description:
+                'Once get_import follows with every table copied: makes the other database read-only ' +
+                'and closes its connections, waits for the last write, compares every table, and ' +
+                'makes this database the one to use. Point the app here afterwards. If the other ' +
+                "database's user doesn't own it (canMakeReadOnly false), stop the app first and pass " +
+                'app_stopped. A difference switches nothing and makes the other database writable again.',
+            inputSchema: {
+                id: instanceId,
+                app_stopped: z.boolean().default(false).describe('The app writing to the other database is stopped'),
+                confirm_name: confirmName,
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+        },
+        async ({ id, app_stopped, confirm_name }) =>
+            guarded(async () => {
+                const instance = await api.getInstance(id)
+                if (confirm_name !== instance.name)
+                    throw new Error(`confirm_name "${confirm_name}" does not match instance #${id}, which is "${instance.name}". Nothing was switched.`)
+                return api.switchImport(id, app_stopped)
+            })
+    )
+
+    server.registerTool(
+        'cancel_import',
+        {
+            title: 'Cancel an import',
+            description:
+                'Ends an import that follows: removes the tables copied so far from this database and ' +
+                'the publication and replication slot from the other one, which is left as it was.',
+            inputSchema: { id: instanceId, confirm_name: confirmName },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+        },
+        async ({ id, confirm_name }) =>
+            guarded(async () => {
+                const instance = await api.getInstance(id)
+                if (confirm_name !== instance.name)
+                    throw new Error(`confirm_name "${confirm_name}" does not match instance #${id}, which is "${instance.name}". Nothing was cancelled.`)
+                return api.cancelImport(id)
             })
     )
 

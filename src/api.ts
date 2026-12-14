@@ -268,6 +268,43 @@ export interface ActionResult {
     id: number
 }
 
+/** One line of an import's check or switch: ok, warn (copied with a caveat), block (can't start), consent (needs an OK). */
+export interface ImportFinding {
+    level: 'ok' | 'warn' | 'block' | 'consent'
+    text: string
+}
+
+/** `POST /api/instances/{id}/import/check`: what connecting to the other database found. Writes nothing. */
+export interface ImportCheck {
+    /** user@host:port/database, never the password. */
+    source: string
+    canStart: boolean
+    findings: ImportFinding[]
+    /** Tables that get REPLICA IDENTITY FULL on the other database if allowed. */
+    tablesWithoutKey: string[]
+    /** Whether the switch can make the other database read-only; if not, the app is stopped first. */
+    canMakeReadOnly: boolean
+    /** The address the other database sees the copy connect from, for an allowlist. */
+    allowFrom: string
+}
+
+/** The latest import into a database. */
+export interface DatabaseImport {
+    id: number
+    status: 'starting' | 'following' | 'switching' | 'done' | 'failed' | 'cancelled'
+    source: string
+    startedAt: string
+    canMakeReadOnly: boolean
+    tablesCopied: number | null
+    tablesTotal: number | null
+    bytesBehind: number | null
+    copyErrors: number | null
+    error: string | null
+    switchedAt: string | null
+    pauseSeconds: number | null
+    checks: ImportFinding[] | null
+}
+
 /** `GET /api/actions/{id}`: how background work started by create, scale or a storage change went. */
 export interface Action {
     id: number
@@ -638,6 +675,23 @@ export const api = {
     /** Ends the connection (pg_terminate_backend); its open transaction is rolled back. */
     terminateConnection: (id: number | string, pid: number) =>
         request<void>(`/api/instances/${id}/connections/${pid}/terminate`, { method: 'POST' }),
+
+    /** Undefined when the database has never had an import (204). */
+    getImport: (id: number | string) => request<DatabaseImport | undefined>(`/api/instances/${id}/import`),
+
+    checkImport: (id: number | string, connectionString: string) =>
+        request<ImportCheck>(`/api/instances/${id}/import/check`, { method: 'POST', body: { connectionString } }),
+
+    startImport: (id: number | string, connectionString: string, allowReplicaIdentityFull: boolean) =>
+        request<DatabaseImport>(`/api/instances/${id}/import`, {
+            method: 'POST',
+            body: { connectionString, allowReplicaIdentityFull },
+        }),
+
+    switchImport: (id: number | string, appStopped: boolean) =>
+        request<DatabaseImport>(`/api/instances/${id}/import/switch`, { method: 'POST', body: { appStopped } }),
+
+    cancelImport: (id: number | string) => request<DatabaseImport>(`/api/instances/${id}/import`, { method: 'DELETE' }),
 
     getAction: async (id: number | string): Promise<Action> => {
         const action = await request<Omit<Action, 'status' | 'command'> & { status: number | string; command: number | string }>(
