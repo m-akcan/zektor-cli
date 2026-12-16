@@ -428,6 +428,15 @@ export interface ConnectionInfo {
 }
 
 /**
+ * Whether an instance is a MariaDB: by its plan, or, where the plan is missing, by a
+ * `mysql://` connection string, since nothing else in the answers says so.
+ */
+export function isMariaDb(instance: Pick<Instance, 'pricingTier'>, connection?: Pick<ConnectionInfo, 'connectionString'>): boolean {
+    if (instance.pricingTier) return instance.pricingTier.product === 'mariadb'
+    return connection?.connectionString?.startsWith('mysql://') ?? false
+}
+
+/**
  * A freshly created Postgres role or MariaDB user, with its password. Show-once: the
  * backend keeps no copy, so this response is the only place the password ever exists.
  */
@@ -453,6 +462,9 @@ export interface Role {
     /** The connection user, `{name}.zk{id}`. */
     username: string
     isDefault: boolean
+    isBootstrap?: boolean
+    isSuperuser?: boolean
+    attributes?: string[]
     createdAt: string
     /** When the role stops working. Null is permanent. */
     expiresAt: string | null

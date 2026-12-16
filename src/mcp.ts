@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { api, type Instance, type RoleConnectionInfo, type StorageSettings } from './api.js'
+import { api, isMariaDb, type Instance, type RoleConnectionInfo, type StorageSettings } from './api.js'
 import { resolveApiUrl, resolveToken, tokenIsFromEnv } from './config.js'
 import { VERSION } from './version.js'
 import { haRefusal, imageVersion, resolveEngine, resolveLocation, resolveTier } from './resolve.js'
@@ -149,7 +149,7 @@ const credential = (instance: Instance, role: RoleConnectionInfo) => ({
     port: role.port,
     password: role.password,
     connectionString: role.connectionString,
-    note: 'Shown once and not recoverable. rotate_role_password sets a new one if it is lost.',
+    note: 'Shown once and not recoverable.',
 })
 
 /** Storage is a Postgres and MariaDB concept; a cache is sized by its plan and has no volume. */
@@ -228,9 +228,10 @@ export async function startMcpServer(): Promise<void> {
                 'cancel_import ends it.\n\n' +
                 'Storage tools apply to PostgreSQL and MariaDB. PostgreSQL and MariaDB passwords ' +
                 'are never retrievable: they are shown once when a role or user is created or ' +
-                'rotated and are not stored, so get_connection returns a usable connection string ' +
-                'for caches but only host, port and user for databases. create_role and ' +
-                'rotate_role_password return a password, once.\n\n' +
+                'rotated and are not stored. get_connection returns a usable connection string for ' +
+                'caches, host, port and the owner user for MariaDB, and only host and port for ' +
+                'PostgreSQL. create_ephemeral_role (PostgreSQL) and create_role (MariaDB) return a ' +
+                'password, once.\n\n' +
                 'MariaDB has no plan changes, branches, imports, settings, extensions, live ' +
                 'connections, expiring users or high availability yet; those tools refuse it.',
         }
@@ -628,8 +629,7 @@ export async function startMcpServer(): Promise<void> {
                 'is created, and the server does not keep it — so the result carries host, port ' +
                 'and database. Use create_ephemeral_role to obtain a usable credential.\n\n' +
                 'For MariaDB the result carries host, port 3306, database app and the owner ' +
-                'user, without a password, for the same reason. Use create_role for a new user, ' +
-                'or rotate_role_password for a new password of an existing one.',
+                'user, without a password, for the same reason. Use create_role for a new user.',
             inputSchema: { id: instanceId },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
@@ -643,7 +643,7 @@ export async function startMcpServer(): Promise<void> {
 
                 // Before the Postgres check: a MariaDB's answer has a connection string, but
                 // one without a password, and nothing in it says MariaDB.
-                if (instance.pricingTier?.product === 'mariadb')
+                if (isMariaDb(instance, connection))
                     return {
                         engine: 'mariadb',
                         host: connection.host,
@@ -655,8 +655,7 @@ export async function startMcpServer(): Promise<void> {
                         tls: 'required',
                         note:
                             'MariaDB passwords are not stored and cannot be read back. Call create_role ' +
-                            'for a new user, or rotate_role_password (list_roles names the users) for a ' +
-                            'new password; either returns mysql://user:password@host:3306/app?ssl-mode=REQUIRED ' +
+                            'for a new user; it returns mysql://user:password@host:3306/app?ssl-mode=REQUIRED ' +
                             'once. Connections without TLS are refused.',
                     }
 
@@ -1131,7 +1130,8 @@ export async function startMcpServer(): Promise<void> {
             title: 'List roles or users',
             description:
                 'The login roles of a PostgreSQL database, or the users of a MariaDB, with their ' +
-                'id and connection user (username). No passwords: they are not stored.',
+                'id and connection user (username). isDefault marks the owner. No passwords: they ' +
+                'are not stored.',
             inputSchema: { id: instanceId },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
@@ -1143,6 +1143,9 @@ export async function startMcpServer(): Promise<void> {
                     name: r.name,
                     username: r.username,
                     isDefault: r.isDefault,
+                    isBootstrap: r.isBootstrap ?? false,
+                    isSuperuser: r.isSuperuser ?? false,
+                    attributes: r.attributes ?? [],
                     createdAt: r.createdAt,
                     expiresAt: r.expiresAt ?? null,
                 }))
@@ -1152,12 +1155,12 @@ export async function startMcpServer(): Promise<void> {
     server.registerTool(
         'create_role',
         {
-            title: 'Create a role or user',
+            title: 'Create a MariaDB user',
             description:
-                'RETURNS A LIVE CREDENTIAL. Creates a permanent login on a PostgreSQL database ' +
-                '(a role) or a MariaDB (a user, with all rights on its databases), and returns its ' +
-                'password and connection string. It keeps working until it is removed in the ' +
-                'dashboard; for a PostgreSQL login that removes itself, use create_ephemeral_role.\n\n' +
+                'RETURNS A LIVE CREDENTIAL. MariaDB only: creates a permanent user with all rights ' +
+                'on database app, and returns its password and connection string. It is not the ' +
+                'database\'s owner user, and keeps working until it is removed in the dashboard. ' +
+                'For PostgreSQL, use create_ephemeral_role.\n\n' +
                 'The password is returned once and exists nowhere else. Treat it as a secret and ' +
                 'do not repeat it anywhere it would be stored or logged.',
             inputSchema: {
@@ -1173,43 +1176,62 @@ export async function startMcpServer(): Promise<void> {
         async ({ id, name }) =>
             guarded(async () => {
                 const instance = await databaseInstance(id)
+
+                // A permanent Postgres login without grants is of no use, and nothing removes it.
+                if (instance.pricingTier?.product === 'postgres')
+                    throw new Error(
+                        `${instance.name} runs PostgreSQL. Use create_ephemeral_role for a login that ` +
+                            'removes itself; permanent roles are made in the dashboard.'
+                    )
+
                 if (instance.status !== 'active') throw new Error(whyNotActive(instance))
 
                 return credential(instance, await api.createRole(id, { name }))
             })
     )
 
-    server.registerTool(
-        'rotate_role_password',
-        {
-            title: 'Give a role or user a new password',
-            description:
-                'RETURNS A LIVE CREDENTIAL. Sets a new password for a PostgreSQL role or MariaDB ' +
-                'user from list_roles and returns it with a connection string. THE OLD PASSWORD ' +
-                'STOPS WORKING: every app using it loses its connection until it is given the new ' +
-                'one.\n\n' +
-                'The password is returned once and exists nowhere else. Treat it as a secret and ' +
-                'do not repeat it anywhere it would be stored or logged.',
-            inputSchema: {
-                id: instanceId,
-                role_id: z.coerce.number().int().positive().describe('roleId from list_roles'),
-                confirm_name: confirmName,
+    // An outage in one call: every new login with the old password fails. Off by
+    // default, as delete_instance is.
+    if (allowDestructive)
+        server.registerTool(
+            'rotate_role_password',
+            {
+                title: 'Give a role or user a new password',
+                description:
+                    'RETURNS A LIVE CREDENTIAL. Sets a new password for a PostgreSQL role or MariaDB ' +
+                    'user from list_roles and returns it with a connection string. Sessions open now ' +
+                    'stay connected, but EVERY NEW LOGIN WITH THE OLD PASSWORD FAILS, so an app that ' +
+                    'reconnects is down until it is given the new one. Confirm with the user first.\n\n' +
+                    'The password is returned once and exists nowhere else. Treat it as a secret and ' +
+                    'do not repeat it anywhere it would be stored or logged.',
+                inputSchema: {
+                    id: instanceId,
+                    role_id: z.coerce.number().int().positive().describe('roleId from list_roles'),
+                    confirm_username: z
+                        .string()
+                        .describe(
+                            "The role's exact username, as a guard against rotating the wrong one. " +
+                                'Copy it from list_roles.'
+                        ),
+                },
+                annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
             },
-            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-        },
-        async ({ id, role_id, confirm_name }) =>
-            guarded(async () => {
-                const instance = await databaseInstance(id)
+            async ({ id, role_id, confirm_username }) =>
+                guarded(async () => {
+                    const instance = await databaseInstance(id)
+                    const role = (await api.listRoles(id)).find((r) => r.id === role_id)
 
-                if (confirm_name !== instance.name)
-                    throw new Error(
-                        `confirm_name "${confirm_name}" does not match instance #${id}, which is ` +
-                            `"${instance.name}". Nothing was changed.`
-                    )
+                    if (!role) throw new Error(`${instance.name} has no role or user #${role_id}. Nothing was changed.`)
 
-                return credential(instance, await api.rotateRolePassword(id, role_id))
-            })
-    )
+                    if (confirm_username !== role.username)
+                        throw new Error(
+                            `confirm_username "${confirm_username}" does not match role #${role_id}, which ` +
+                                `is "${role.username}". Nothing was changed.`
+                        )
+
+                    return credential(instance, await api.rotateRolePassword(id, role_id))
+                })
+        )
 
     const connectionString = z
         .string()
@@ -1503,7 +1525,7 @@ export async function startMcpServer(): Promise<void> {
         }\n`
     )
     process.stderr.write(
-        `zektor mcp: delete_instance ${
+        `zektor mcp: delete_instance, rotate_role_password ${
             allowDestructive ? 'ENABLED' : 'disabled (set ZEKTOR_MCP_ALLOW_DESTRUCTIVE=1 to enable)'
         }\n`
     )

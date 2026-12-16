@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { constants } from 'node:os'
-import { api, type ConnectionInfo } from '../api.js'
+import { api, isMariaDb, type ConnectionInfo } from '../api.js'
 import { ask, data, fail, info } from '../output.js'
 import { whyNotActive } from '../status.js'
 
@@ -106,7 +106,7 @@ export async function connect(id: string): Promise<void> {
 
     // Before the Postgres check: a MariaDB's answer has a connection string, but one
     // without a password, so it would otherwise go to redis-cli.
-    if (instance.pricingTier?.product === 'mariadb') return connectMariaDb(instance.name, connection)
+    if (isMariaDb(instance, connection)) return connectMariaDb(instance.name, connection)
 
     // Postgres deliberately has no retrievable credential: the password is
     // emitted once when a role is created and never stored, so there is nothing

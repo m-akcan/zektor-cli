@@ -15,6 +15,8 @@ const image = (id, version) => ({ id, version })
 export const TIERS = [
     { id: 3, name: 'AKPG-5', monthlyPriceEur: 5, product: 'postgres', productGroup: 'database', memoryMb: 512, storageMb: 5120,
       dockerImages: [image(1, 'ghcr.io/cloudnative-pg/postgresql:17.6-standard-trixie')] },
+    { id: 4, name: 'AKPG-10', monthlyPriceEur: 12, product: 'postgres', productGroup: 'database', memoryMb: 1024, storageMb: 5120,
+      dockerImages: [image(1, 'ghcr.io/cloudnative-pg/postgresql:17.6-standard-trixie')] },
     { id: 18, name: 'AKMD-10', monthlyPriceEur: 12, product: 'mariadb', productGroup: 'database', memoryMb: 1024, storageMb: 5120,
       dockerImages: [image(8, 'mariadb:12.3.3')] },
     { id: 19, name: 'AKMD-20', monthlyPriceEur: 20, product: 'mariadb', productGroup: 'database', memoryMb: 2048, storageMb: 5120,
@@ -33,6 +35,8 @@ const storageFields = {
 export const INSTANCES = {
     41: { id: 41, name: 'pg-one', status: 'active', port: 5432, createdAt: '2026-12-01T00:00:00Z', location: 'fsn1', pricingTier: tier('AKPG-5'), ...storageFields },
     42: { id: 42, name: 'maria-one', status: 'active', port: 3306, createdAt: '2026-12-15T00:00:00Z', location: 'fsn1', pricingTier: tier('AKMD-10'), ...storageFields },
+    // No plan in the answer: only the connection string says MariaDB.
+    44: { id: 44, name: 'maria-bare', status: 'active', port: 3306, createdAt: '2026-12-15T00:00:00Z', location: 'fsn1', ...storageFields },
     43: { id: 43, name: 'cache-one', status: 'active', port: 6379, createdAt: '2026-12-01T00:00:00Z', location: 'fsn1', pricingTier: tier('AKVK-1') },
 }
 
@@ -43,14 +47,35 @@ const CONNECTIONS = {
     41: { type: 'postgres', host: 'eu-edge.zektor.io', port: 5432, user: null, password: null, connectionString: null, roles: [] },
     42: { host: 'eu-edge.zektor.io', port: 3306, user: OWNER, password: null,
           connectionString: `mysql://${OWNER}@eu-edge.zektor.io:3306/app?ssl-mode=REQUIRED` },
+    44: { host: 'eu-edge.zektor.io', port: 3306, user: OWNER, password: null,
+          connectionString: `mysql://${OWNER}@eu-edge.zektor.io:3306/app?ssl-mode=REQUIRED` },
     43: { host: 'eu-edge.zektor.io', port: 6379, password: SECRET, connectionString: `rediss://:${SECRET}@eu-edge.zektor.io:6379` },
 }
 
-const credential = (id, name, user) => ({
-    roleId: id, name, user, host: 'eu-edge.zektor.io', port: 3306, password: SECRET,
-    connectionString: `mysql://${user}:${SECRET}@eu-edge.zektor.io:3306/app?ssl-mode=REQUIRED`,
-    isDefault: false, isSuperuser: false, expiresAt: null, attributes: [],
+export const PG_USER = 'Pg00000000000000.zk41'
+
+/** As the API answers: port and connection string follow the engine. */
+const credential = (instanceId, id, name, user, expiresInSeconds) => {
+    const postgres = INSTANCES[instanceId].pricingTier?.product === 'postgres'
+    return {
+        roleId: id, name, user, host: 'eu-edge.zektor.io', port: postgres ? 5432 : 3306, password: SECRET,
+        connectionString: postgres
+            ? `postgresql://${user}:${SECRET}@eu-edge.zektor.io:5432/postgres?sslmode=require`
+            : `mysql://${user}:${SECRET}@eu-edge.zektor.io:3306/app?ssl-mode=REQUIRED`,
+        isDefault: false, isSuperuser: false,
+        expiresAt: expiresInSeconds ? new Date(Date.now() + expiresInSeconds * 1000).toISOString() : null, attributes: [],
+    }
+}
+
+const role = (instanceId, id, name, username, extra = {}) => ({
+    id, instanceId, name, username, isDefault: false, isSuperuser: false, isBootstrap: false, pgStrictEnabled: false,
+    createdAt: '2026-12-15T00:00:00Z', expiresAt: null, attributes: [], ...extra,
 })
+
+const ROLES = {
+    41: [role(41, 3, 'postgres', PG_USER, { isDefault: true, isBootstrap: true, attributes: ['CREATEDB'] })],
+    42: [role(42, 5, 'owner', OWNER, { isDefault: true })],
+}
 
 /** Answers the routes the CLI calls, and records every request it gets. */
 export async function startFakeApi() {
@@ -75,12 +100,14 @@ export async function startFakeApi() {
         if (route === 'POST /api/instances') return send(201, { instanceId: 99, actionId: 7 })
         if ((m = route.match(/^GET \/api\/instances\/(\d+)$/)) && INSTANCES[m[1]]) return send(200, INSTANCES[m[1]])
         if ((m = route.match(/^GET \/api\/instances\/(\d+)\/connection$/)) && CONNECTIONS[m[1]]) return send(200, CONNECTIONS[m[1]])
-        if ((m = route.match(/^GET \/api\/instances\/(\d+)\/roles$/)))
-            return send(200, [{ id: 5, instanceId: Number(m[1]), name: 'owner', username: OWNER, isDefault: true,
-                                isSuperuser: false, createdAt: '2026-12-15T00:00:00Z', expiresAt: null, attributes: [] }])
-        if ((m = route.match(/^POST \/api\/instances\/(\d+)\/roles$/))) return send(201, credential(6, parsed.name, `X${parsed.name}.zk${m[1]}`))
-        if ((m = route.match(/^POST \/api\/instances\/(\d+)\/roles\/(\d+)\/rotate-password$/)))
-            return send(200, credential(Number(m[2]), 'owner', OWNER))
+        if ((m = route.match(/^GET \/api\/instances\/(\d+)\/roles$/)) && ROLES[m[1]]) return send(200, ROLES[m[1]])
+        if ((m = route.match(/^POST \/api\/instances\/(\d+)\/roles$/)) && ROLES[m[1]])
+            return send(201, credential(m[1], 6, parsed.name, `X${parsed.name}.zk${m[1]}`, parsed.expiresInSeconds))
+        if ((m = route.match(/^POST \/api\/instances\/(\d+)\/roles\/(\d+)\/rotate-password$/))) {
+            const found = (ROLES[m[1]] ?? []).find((r) => r.id === Number(m[2]))
+            if (found) return send(200, credential(m[1], found.id, found.name, found.username))
+        }
+        if ((m = route.match(/^POST \/api\/instances\/(\d+)\/scale\?type=\w+$/))) return send(202, { id: 11 })
 
         send(500, { message: `The fake API has no route for ${route}.` })
     })
@@ -137,11 +164,11 @@ export function fakeClients(names, code = 0) {
 }
 
 /** The MCP server, connected over stdio as a client would. */
-export async function startMcp(apiUrl) {
+export async function startMcp(apiUrl, extra = {}) {
     const transport = new StdioClientTransport({
         command: process.execPath,
         args: [CLI, 'mcp'],
-        env: env(apiUrl),
+        env: env(apiUrl, extra),
         stderr: 'ignore',
     })
     const client = new Client({ name: 'test', version: '0' })

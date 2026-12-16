@@ -23,10 +23,10 @@ test('resolveEngine refuses another engine, or a version the plan has not', () =
 
 test('resolveTier finds MariaDB plans among the database plans', () => {
     assert.equal(resolveTier(TIERS, 'database', 'akmd-10').id, 18)
-    assert.throws(() => resolveTier(TIERS, 'database', 'nope'), /Available: AKPG-5, AKMD-10, AKMD-20/)
+    assert.throws(() => resolveTier(TIERS, 'database', 'nope'), /Available: AKPG-5, AKPG-10, AKMD-10, AKMD-20/)
 })
 
 test('resolveTier with an engine keeps to that engine', () => {
     assert.equal(resolveTier(TIERS, 'database', 'AKMD-20', 'mariadb').id, 19)
-    assert.throws(() => resolveTier(TIERS, 'database', 'AKMD-10', 'postgres'), /Unknown postgres plan "AKMD-10"\. Available: AKPG-5$/)
+    assert.throws(() => resolveTier(TIERS, 'database', 'AKMD-10', 'postgres'), /Unknown postgres plan "AKMD-10"\. Available: AKPG-5, AKPG-10$/)
 })

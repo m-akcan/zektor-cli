@@ -63,7 +63,7 @@ environment variable is overriding the account you logged in as.
 | `zektor db protect <id>` / `zektor db unprotect <id>` | Deletion protection on or off: while it is on, deleting the database is refused |
 | `zektor connect <id>` | Open `redis-cli` against a cache, or `mariadb` against a MariaDB |
 | `zektor scale <id> --tier=…` | Move an instance to another plan |
-| `zektor storage show\|resize\|autoscale <id>` | Postgres storage: see what it costs, grow it, and set automatic growth (see below) |
+| `zektor storage show\|resize\|autoscale <id>` | Postgres and MariaDB storage: see what it costs, grow it, and set automatic growth (see below) |
 | `zektor mcp` | Run as an MCP server, so an editor or agent can drive the API (see below) |
 
 Every read command takes `--json`.
@@ -221,9 +221,10 @@ For Claude Code, `claude mcp add zektor -- npx -y zektor mcp` does the same thin
 | `whoami`, `list_instances`, `get_instance` | read-only |
 | `get_action` | read-only; how the background work started by `create_instance`, `scale_instance`, `set_parameters` or `resize_storage` went, by the `actionId` they return |
 | `list_plans`, `list_regions` | read-only; call these before creating rather than guessing a name |
-| `get_connection` | read-only, **returns a live password** for caches; host, port and user for databases |
+| `get_connection` | read-only, **returns a live password** for caches; host, port and the owner user for MariaDB; host and port for PostgreSQL |
 | `list_roles` | read-only; a PostgreSQL database's roles or a MariaDB's users, without passwords |
-| `create_role`, `rotate_role_password` | **return a live password**, once; a permanent role or user, or a new password for one (the old one stops working) |
+| `create_role` | MariaDB; **returns a live password**, once, for a permanent user with all rights on database `app` |
+| `rotate_role_password` | **off by default**; **returns a live password**, once; new logins with the old one fail |
 | `create_ephemeral_role` | PostgreSQL; **returns a live password** for a role that expires by itself |
 | `get_storage` | read-only, PostgreSQL and MariaDB; size, usage and what is billed above the plan |
 | `create_instance` | costs money |
@@ -246,13 +247,14 @@ The CLI's protection against destroying the wrong thing is a prompt: it makes
 you type the instance name at a terminal. An MCP server has no terminal and its
 caller is a model, so that guard is translated rather than dropped.
 
-- **`delete_instance` is not registered unless `ZEKTOR_MCP_ALLOW_DESTRUCTIVE=1`
-  is set.** By default the tool does not appear in the list at all, so the worst
+- **`delete_instance` and `rotate_role_password` are not registered unless
+  `ZEKTOR_MCP_ALLOW_DESTRUCTIVE=1` is set.** By default the tools do not appear in the list at all, so the worst
   a confused or injected instruction achieves is spending money, not losing data.
-- **`scale_instance`, `resize_storage`, `terminate_connection`, `rotate_role_password` and `delete_instance` require a `confirm_name` argument**
+- **`scale_instance`, `resize_storage`, `terminate_connection` and `delete_instance` require a `confirm_name` argument**
   that must match the instance's real name. It can only be filled in by having
   actually looked the instance up, which is the property the typed-name prompt
-  had.
+  had. `rotate_role_password` requires `confirm_username`, the role's username
+  from `list_roles`, for the same reason.
 - Every tool carries the protocol's `readOnlyHint` / `destructiveHint`
   annotations, so a client that asks before running a tool asks about the right
   ones.
@@ -288,7 +290,7 @@ continuing past an error the shell never saw.
 | `ZEKTOR_TOKEN` | Access token. Overrides the config file. |
 | `ZEKTOR_API_URL` | API base URL. Defaults to `https://api.zektor.io`. |
 | `XDG_CONFIG_HOME` | Honoured when set; config lives under `$XDG_CONFIG_HOME/zektor/`. |
-| `ZEKTOR_MCP_ALLOW_DESTRUCTIVE` | Set to `1` to register `delete_instance` on the MCP server. Unset, the tool does not exist. |
+| `ZEKTOR_MCP_ALLOW_DESTRUCTIVE` | Set to `1` to register `delete_instance` and `rotate_role_password` on the MCP server. Unset, the tools do not exist. |
 
 ## Roadmap
 

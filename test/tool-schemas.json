@@ -1,0 +1,341 @@
+{
+  "cancel_import": {
+    "parameters": [
+      "confirm_name",
+      "id"
+    ],
+    "required": [
+      "confirm_name",
+      "id"
+    ]
+  },
+  "cancel_query": {
+    "parameters": [
+      "id",
+      "pid"
+    ],
+    "required": [
+      "id",
+      "pid"
+    ]
+  },
+  "check_import": {
+    "parameters": [
+      "connection_string",
+      "id"
+    ],
+    "required": [
+      "connection_string",
+      "id"
+    ]
+  },
+  "create_branch": {
+    "parameters": [
+      "expires_in_days",
+      "id",
+      "name",
+      "tier"
+    ],
+    "required": [
+      "id",
+      "name"
+    ]
+  },
+  "create_ephemeral_role": {
+    "parameters": [
+      "id",
+      "name",
+      "ttl_seconds"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "create_instance": {
+    "parameters": [
+      "copies",
+      "engine",
+      "group",
+      "name",
+      "region",
+      "tier"
+    ],
+    "required": [
+      "group",
+      "name",
+      "region",
+      "tier"
+    ]
+  },
+  "create_role": {
+    "parameters": [
+      "id",
+      "name"
+    ],
+    "required": [
+      "id",
+      "name"
+    ]
+  },
+  "delete_branch": {
+    "parameters": [
+      "branch_id",
+      "confirm_name",
+      "id"
+    ],
+    "required": [
+      "branch_id",
+      "confirm_name",
+      "id"
+    ]
+  },
+  "delete_instance": {
+    "parameters": [
+      "confirm_name",
+      "id"
+    ],
+    "required": [
+      "confirm_name",
+      "id"
+    ]
+  },
+  "get_action": {
+    "parameters": [
+      "action_id"
+    ],
+    "required": [
+      "action_id"
+    ]
+  },
+  "get_connection": {
+    "parameters": [
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "get_import": {
+    "parameters": [
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "get_instance": {
+    "parameters": [
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "get_parameters": {
+    "parameters": [
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "get_storage": {
+    "parameters": [
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "install_extension": {
+    "parameters": [
+      "database",
+      "id",
+      "name"
+    ],
+    "required": [
+      "id",
+      "name"
+    ]
+  },
+  "list_branches": {
+    "parameters": [
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "list_connections": {
+    "parameters": [
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "list_extensions": {
+    "parameters": [
+      "database",
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "list_instances": {
+    "parameters": [],
+    "required": []
+  },
+  "list_plans": {
+    "parameters": [
+      "group"
+    ],
+    "required": []
+  },
+  "list_regions": {
+    "parameters": [],
+    "required": []
+  },
+  "list_roles": {
+    "parameters": [
+      "id"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "promote_branch": {
+    "parameters": [
+      "branch_id",
+      "confirm_name"
+    ],
+    "required": [
+      "branch_id",
+      "confirm_name"
+    ]
+  },
+  "remove_extension": {
+    "parameters": [
+      "confirm_name",
+      "database",
+      "id",
+      "name"
+    ],
+    "required": [
+      "confirm_name",
+      "id",
+      "name"
+    ]
+  },
+  "resize_storage": {
+    "parameters": [
+      "confirm_name",
+      "id",
+      "size_gb"
+    ],
+    "required": [
+      "confirm_name",
+      "id",
+      "size_gb"
+    ]
+  },
+  "rotate_role_password": {
+    "parameters": [
+      "confirm_username",
+      "id",
+      "role_id"
+    ],
+    "required": [
+      "confirm_username",
+      "id",
+      "role_id"
+    ]
+  },
+  "scale_instance": {
+    "parameters": [
+      "confirm_name",
+      "id",
+      "tier"
+    ],
+    "required": [
+      "confirm_name",
+      "id",
+      "tier"
+    ]
+  },
+  "set_autoscale": {
+    "parameters": [
+      "enabled",
+      "id",
+      "limit_gb"
+    ],
+    "required": [
+      "id"
+    ]
+  },
+  "set_branch_expiry": {
+    "parameters": [
+      "branch_id",
+      "expires_in_days",
+      "id"
+    ],
+    "required": [
+      "branch_id",
+      "expires_in_days",
+      "id"
+    ]
+  },
+  "set_parameters": {
+    "parameters": [
+      "changes",
+      "confirm_name",
+      "id"
+    ],
+    "required": [
+      "changes",
+      "confirm_name",
+      "id"
+    ]
+  },
+  "start_import": {
+    "parameters": [
+      "allow_replica_identity_full",
+      "confirm_name",
+      "connection_string",
+      "id"
+    ],
+    "required": [
+      "confirm_name",
+      "connection_string",
+      "id"
+    ]
+  },
+  "switch_import": {
+    "parameters": [
+      "app_stopped",
+      "confirm_name",
+      "id"
+    ],
+    "required": [
+      "confirm_name",
+      "id"
+    ]
+  },
+  "terminate_connection": {
+    "parameters": [
+      "confirm_name",
+      "id",
+      "pid"
+    ],
+    "required": [
+      "confirm_name",
+      "id",
+      "pid"
+    ]
+  },
+  "whoami": {
+    "parameters": [],
+    "required": []
+  }
+}
