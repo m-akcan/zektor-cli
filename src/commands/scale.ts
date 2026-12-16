@@ -22,7 +22,10 @@ export async function scale(
 
     if (!current) fail(`Cannot read the current plan for ${instance.name}.`)
 
-    const target = resolveTier(await api.listTiers(), current.productGroup, opts.tier)
+    // The API refuses it too, but only after the name has been typed.
+    if (current.product === 'mariadb') fail(`${instance.name} runs MariaDB, which can't change plans yet.`)
+
+    const target = resolveTier(await api.listTiers(), current.productGroup, opts.tier, current.product)
 
     if (target.id === current.id)
         fail(`${instance.name} is already on ${current.name}.`)

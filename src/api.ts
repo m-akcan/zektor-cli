@@ -408,11 +408,17 @@ export interface CreateInstanceResponse {
  * does not, and cannot: the password is emitted once when a role is created or
  * rotated and the server never stores the plaintext, so `password` and
  * `connectionString` are always null there.
+ *
+ * A MariaDB's answer names its owner `user` on port 3306, and a `connectionString`
+ * without a password (`mysql://user@host:3306/app?ssl-mode=REQUIRED`), for the same
+ * reason. Nothing in it says MariaDB: tell engines apart by `pricingTier.product`.
  */
 export interface ConnectionInfo {
     type?: 'valkey' | 'redis' | 'postgres'
     host: string
     port: number
+    /** The owner user of a MariaDB; null when it has none. */
+    user?: string | null
     username?: string
     databaseName?: string
     database?: string
@@ -422,8 +428,17 @@ export interface ConnectionInfo {
 }
 
 /**
- * A freshly created Postgres role, with its password. Show-once: the backend keeps
- * no copy, so this response is the only place the password ever exists.
+ * Whether an instance is a MariaDB: by its plan, or, where the plan is missing, by a
+ * `mysql://` connection string, since nothing else in the answers says so.
+ */
+export function isMariaDb(instance: Pick<Instance, 'pricingTier'>, connection?: Pick<ConnectionInfo, 'connectionString'>): boolean {
+    if (instance.pricingTier) return instance.pricingTier.product === 'mariadb'
+    return connection?.connectionString?.startsWith('mysql://') ?? false
+}
+
+/**
+ * A freshly created Postgres role or MariaDB user, with its password. Show-once: the
+ * backend keeps no copy, so this response is the only place the password ever exists.
  */
 export interface RoleConnectionInfo {
     roleId: number
@@ -438,6 +453,21 @@ export interface RoleConnectionInfo {
     /** When the credential stops working. Null is permanent. */
     expiresAt: string | null
     attributes: string[]
+}
+
+/** A role or user as `GET /api/instances/{id}/roles` lists it. Carries no secret. */
+export interface Role {
+    id: number
+    name: string
+    /** The connection user, `{name}.zk{id}`. */
+    username: string
+    isDefault: boolean
+    isBootstrap?: boolean
+    isSuperuser?: boolean
+    attributes?: string[]
+    createdAt: string
+    /** When the role stops working. Null is permanent. */
+    expiresAt: string | null
 }
 
 export interface CreateRoleRequest {
@@ -568,7 +598,8 @@ export const api = {
         request<void>(`/api/instances/${branchId}/promote`, { method: 'POST' }),
 
     /**
-     * Creates a Postgres role and returns its password — the only time it exists.
+     * Creates a Postgres role or MariaDB user and returns its password — the only
+     * time it exists. A MariaDB refuses `expiresInSeconds` and `attributes`.
      *
      * With `expiresInSeconds` the role is created WITH VALID UNTIL, so Postgres stops
      * accepting the password at that instant on its own. Nothing has to run on time
@@ -578,6 +609,15 @@ export const api = {
         request<RoleConnectionInfo>(`/api/instances/${instanceId}/roles`, {
             method: 'POST',
             body,
+        }),
+
+    /** Roles of a Postgres, users of a MariaDB: the same route and shape. */
+    listRoles: (instanceId: number | string) => request<Role[]>(`/api/instances/${instanceId}/roles`),
+
+    /** A new password for a role or user, returned once. The old one stops working. */
+    rotateRolePassword: (instanceId: number | string, roleId: number | string) =>
+        request<RoleConnectionInfo>(`/api/instances/${instanceId}/roles/${roleId}/rotate-password`, {
+            method: 'POST',
         }),
 
     /**

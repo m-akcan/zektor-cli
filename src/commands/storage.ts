@@ -13,18 +13,18 @@ import {
 import { waitForAction } from '../wait.js'
 
 /**
- * Storage commands. Postgres only — a cache is sized by its plan, and the
- * dashboard offers no storage controls for one either.
+ * Storage commands. Postgres and MariaDB only — a cache is sized by its plan, and
+ * the dashboard offers no storage controls for one either.
  */
 
 /** Refuses early rather than letting the API return something confusing. */
-async function postgresInstance(id: string): Promise<Instance> {
+async function storageInstance(id: string): Promise<Instance> {
     const instance = await api.getInstance(id)
     const product = instance.pricingTier?.product
 
-    if (product && product !== 'postgres')
+    if (product && product !== 'postgres' && product !== 'mariadb')
         fail(
-            `${instance.name} runs ${product}. Storage is configurable on Postgres instances only — ` +
+            `${instance.name} runs ${product}. Storage is configurable on Postgres and MariaDB instances only — ` +
                 'a cache is sized by its plan, so use `zektor scale` instead.'
         )
 
@@ -36,7 +36,7 @@ const gb = (mb?: number | null) => (mb == null ? undefined : Math.round((mb / 10
 
 /** `zektor storage show <id>` — size, usage, what is billed, and automatic growth. */
 export async function storageShow(id: string, opts: { json?: boolean }): Promise<void> {
-    const instance = await postgresInstance(id)
+    const instance = await storageInstance(id)
     const size = sizeGb(instance)
     const used = gb(instance.dbStorageUsedMb)
     const included = includedGb(instance.pricingTier)
@@ -148,7 +148,7 @@ export async function storageResize(
     if (!opts.size || !Number.isInteger(size) || size <= 0)
         fail('--size must be a whole number of gigabytes, e.g. --size=50.')
 
-    const instance = await postgresInstance(id)
+    const instance = await storageInstance(id)
 
     const action = await growStorage(instance, size, () => {
         if (!opts.json) info(growNotice(instance, size))
@@ -196,7 +196,7 @@ export async function storageAutoscale(
     if (opts.min !== undefined || opts.upOnly !== undefined)
         warn('--min and --up-only are ignored: storage only grows.')
 
-    const instance = await postgresInstance(id)
+    const instance = await storageInstance(id)
 
     const settings: StorageSettings = {}
 

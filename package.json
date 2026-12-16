@@ -1,6 +1,6 @@
 {
   "name": "zektor",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "mcpName": "io.github.m-akcan/zektor",
   "description": "Command-line client for Zektor.io managed databases and caches",
   "license": "MIT",
@@ -38,7 +38,8 @@
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
     "gen:api": "openapi-typescript ${ZEKTOR_API_URL:-http://localhost:5098}/swagger/v1/swagger.json -o types/api.d.ts",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",

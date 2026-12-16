@@ -61,9 +61,9 @@ environment variable is overriding the account you logged in as.
 | `zektor db create` / `zektor cache create` | Provision a database or cache |
 | `zektor delete <id>` | Delete an instance. Asks you to type its name; `--yes` skips that. |
 | `zektor db protect <id>` / `zektor db unprotect <id>` | Deletion protection on or off: while it is on, deleting the database is refused |
-| `zektor connect <id>` | Open `redis-cli` against a cache |
+| `zektor connect <id>` | Open `redis-cli` against a cache, or `mariadb` against a MariaDB |
 | `zektor scale <id> --tier=…` | Move an instance to another plan |
-| `zektor storage show\|resize\|autoscale <id>` | Postgres storage: see what it costs, grow it, and set automatic growth (see below) |
+| `zektor storage show\|resize\|autoscale <id>` | Postgres and MariaDB storage: see what it costs, grow it, and set automatic growth (see below) |
 | `zektor mcp` | Run as an MCP server, so an editor or agent can drive the API (see below) |
 
 Every read command takes `--json`.
@@ -92,7 +92,8 @@ zektor db create --name=my-db --tier=AKPG-5 --region=germany --engine=postgres@1
 ```
 
 `--tier`, `--region` and `--engine` take the names you see in the dashboard and
-are resolved to ids for you. `--tier` and `--region` are required; leave one out
+are resolved to ids for you. Where your account is offered MariaDB, its plans
+(AKMD-10 to AKMD-160) are database plans too: `--tier=AKMD-10 --engine=mariadb@12.3`. `--tier` and `--region` are required; leave one out
 or pass a wrong one and the error lists what is valid.
 
 Creating runs in the background. Add `--wait` to block until the instance is
@@ -110,7 +111,11 @@ is refused with the plans that can. The first one in a region can take about
 
 ### Connecting
 
-`connect` opens `redis-cli` for a cache. For Postgres it prints the command
+`connect` opens `redis-cli` for a cache. For a MariaDB it opens `mariadb` (or
+`mysql` when `mariadb` isn't installed) as the database's owner user, on
+database `app`, over TLS, and the client asks for the password: it is shown once
+when the user is created or its password rotated, and never passed on the
+command line. For Postgres it prints the command
 shape instead — the password is shown once when a role is created or rotated and
 the server never stores it, so there is no credential for the CLI to fetch.
 Create or rotate a role in the dashboard first.
@@ -153,7 +158,8 @@ blocks until the change has finished, and on failure prints the reason and
 exits non-zero. Without it, a failed scale is easy to miss, since the instance
 simply stays on its old plan.
 
-Storage is **PostgreSQL only** — a cache is sized by its plan, so use `scale`.
+Storage is **PostgreSQL and MariaDB only** — a cache is sized by its plan, so use `scale`.
+A MariaDB can't change plans yet.
 
 - **Included.** Every plan includes storage: 5 GB on AKPG-5 to AKPG-40, then 10,
   20 and 40 GB on AKPG-80, 160 and 320. A new database starts there.
@@ -215,12 +221,16 @@ For Claude Code, `claude mcp add zektor -- npx -y zektor mcp` does the same thin
 | `whoami`, `list_instances`, `get_instance` | read-only |
 | `get_action` | read-only; how the background work started by `create_instance`, `scale_instance`, `set_parameters` or `resize_storage` went, by the `actionId` they return |
 | `list_plans`, `list_regions` | read-only; call these before creating rather than guessing a name |
-| `get_connection` | read-only, **returns a live password** for caches |
-| `get_storage` | read-only, PostgreSQL; size, usage and what is billed above the plan |
+| `get_connection` | read-only, **returns a live password** for caches; host, port and the owner user for MariaDB; host and port for PostgreSQL |
+| `list_roles` | read-only; a PostgreSQL database's roles or a MariaDB's users, without passwords |
+| `create_role` | MariaDB; **returns a live password**, once, for a permanent user with all rights on database `app` |
+| `rotate_role_password` | **off by default**; **returns a live password**, once; new logins with the old one fail |
+| `create_ephemeral_role` | PostgreSQL; **returns a live password** for a role that expires by itself |
+| `get_storage` | read-only, PostgreSQL and MariaDB; size, usage and what is billed above the plan |
 | `create_instance` | costs money |
 | `scale_instance` | changes the bill; scaling down can leave an instance short of memory, and keeps its storage, billing the GB above the smaller plan |
-| `resize_storage` | PostgreSQL; grows storage, which can't be undone; GB above the plan are billed |
-| `set_autoscale` | PostgreSQL; turns automatic growth on or off, up to a limit |
+| `resize_storage` | PostgreSQL and MariaDB; grows storage, which can't be undone; GB above the plan are billed |
+| `set_autoscale` | PostgreSQL and MariaDB; turns automatic growth on or off, up to a limit |
 | `get_parameters`, `list_extensions` | read-only, PostgreSQL; the settings that can be changed with their plan's ranges, and each database's extensions |
 | `set_parameters` | PostgreSQL; changes settings by reload, no restart; a value Postgres doesn't take leaves the old ones |
 | `install_extension`, `remove_extension` | PostgreSQL, per database; removing never cascades |
@@ -228,19 +238,23 @@ For Claude Code, `claude mcp add zektor -- npx -y zektor mcp` does the same thin
 | `cancel_query`, `terminate_connection` | PostgreSQL; cancels a connection's running statement, or ends the connection and rolls back its transaction |
 | `delete_instance` | **off by default** — see below |
 
+MariaDB has no plan changes, branches, imports, settings, extensions, live
+connections, expiring users or high availability yet; those tools refuse it.
+
 ### Guardrails
 
 The CLI's protection against destroying the wrong thing is a prompt: it makes
 you type the instance name at a terminal. An MCP server has no terminal and its
 caller is a model, so that guard is translated rather than dropped.
 
-- **`delete_instance` is not registered unless `ZEKTOR_MCP_ALLOW_DESTRUCTIVE=1`
-  is set.** By default the tool does not appear in the list at all, so the worst
+- **`delete_instance` and `rotate_role_password` are not registered unless
+  `ZEKTOR_MCP_ALLOW_DESTRUCTIVE=1` is set.** By default the tools do not appear in the list at all, so the worst
   a confused or injected instruction achieves is spending money, not losing data.
 - **`scale_instance`, `resize_storage`, `terminate_connection` and `delete_instance` require a `confirm_name` argument**
   that must match the instance's real name. It can only be filled in by having
   actually looked the instance up, which is the property the typed-name prompt
-  had.
+  had. `rotate_role_password` requires `confirm_username`, the role's username
+  from `list_roles`, for the same reason.
 - Every tool carries the protocol's `readOnlyHint` / `destructiveHint`
   annotations, so a client that asks before running a tool asks about the right
   ones.
@@ -276,7 +290,7 @@ continuing past an error the shell never saw.
 | `ZEKTOR_TOKEN` | Access token. Overrides the config file. |
 | `ZEKTOR_API_URL` | API base URL. Defaults to `https://api.zektor.io`. |
 | `XDG_CONFIG_HOME` | Honoured when set; config lives under `$XDG_CONFIG_HOME/zektor/`. |
-| `ZEKTOR_MCP_ALLOW_DESTRUCTIVE` | Set to `1` to register `delete_instance` on the MCP server. Unset, the tool does not exist. |
+| `ZEKTOR_MCP_ALLOW_DESTRUCTIVE` | Set to `1` to register `delete_instance` and `rotate_role_password` on the MCP server. Unset, the tools do not exist. |
 
 ## Roadmap
 
@@ -295,6 +309,7 @@ Not planned: admin commands. The admin console is deliberately browser-only.
 npm install
 npm run gen:api     # regenerate types/api.d.ts from the API's OpenAPI document
 npm run build
+npm test            # builds, then runs test/ against a fake API on localhost
 node dist/index.js whoami
 ```
 
