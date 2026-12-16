@@ -25,7 +25,7 @@ test('the instructions name MariaDB, and storage tools apply to it', () => {
 test('create_instance names MariaDB in its description, group and engine', async () => {
     const { tools } = await client.listTools()
     const create = tools.find((t) => t.name === 'create_instance')
-    assert.match(create.description, /AKMD plans MariaDB/)
+    assert.match(create.description, /PostgreSQL, MD plans MariaDB/)
     assert.deepEqual(create.inputSchema.properties.group.enum, ['database', 'cache'])
     assert.match(create.inputSchema.properties.group.description, /PostgreSQL or MariaDB/)
     assert.match(create.inputSchema.properties.engine.description, /mariadb@12\.3/)
@@ -33,9 +33,9 @@ test('create_instance names MariaDB in its description, group and engine', async
 
 for (const [engine, dockerImageId] of [['mariadb', undefined], ['mariadb@12.3', 8], ['12.3', 8], [undefined, undefined]])
     test(`create_instance makes a MariaDB with engine ${engine}`, async () => {
-        const r = await call(client, 'create_instance', { group: 'database', name: 'm', tier: 'AKMD-10', region: 'fsn1', engine })
+        const r = await call(client, 'create_instance', { group: 'database', name: 'm', tier: 'MD-10', region: 'fsn1', engine })
         assert.equal(r.isError, false, r.text)
-        assert.equal(r.value.plan, 'AKMD-10')
+        assert.equal(r.value.plan, 'MD-10')
         assert.deepEqual(lastCreate().body, { name: 'm', location: 1, priceId: 18, ...(dockerImageId ? { dockerImageId } : {}) })
     })
 
@@ -54,7 +54,7 @@ for (const [group, tier, engine, dockerImageId] of [
     })
 
 test('create_instance refuses a Postgres engine on a MariaDB plan', async () => {
-    const r = await call(client, 'create_instance', { group: 'database', name: 'm', tier: 'AKMD-10', region: 'fsn1', engine: 'postgres@17' })
+    const r = await call(client, 'create_instance', { group: 'database', name: 'm', tier: 'MD-10', region: 'fsn1', engine: 'postgres@17' })
     assert.equal(r.isError, true)
     assert.match(r.text, /runs mariadb, not postgres/)
 })
@@ -182,7 +182,7 @@ test('get_storage works for a MariaDB', async () => {
 })
 
 const refusals = [
-    ['scale_instance', { tier: 'AKMD-20', confirm_name: 'maria-one' }, /runs MariaDB, which can't change plans yet/],
+    ['scale_instance', { tier: 'MD-20', confirm_name: 'maria-one' }, /runs MariaDB, which can't change plans yet/],
     ['create_branch', { name: 'b' }, /Branching is a PostgreSQL feature/],
     ['list_branches', {}, /Branches are a PostgreSQL feature/],
     ['get_parameters', {}, /Parameters are a PostgreSQL feature/],
@@ -210,9 +210,9 @@ for (const [tool, args, message] of refusals)
     })
 
 test('scale_instance refuses moving a Postgres to a MariaDB plan', async () => {
-    const r = await call(client, 'scale_instance', { id: 41, tier: 'AKMD-10', confirm_name: 'pg-one' })
+    const r = await call(client, 'scale_instance', { id: 41, tier: 'MD-10', confirm_name: 'pg-one' })
     assert.equal(r.isError, true)
-    assert.match(r.text, /Unknown postgres plan "AKMD-10"/)
+    assert.match(r.text, /Unknown postgres plan "MD-10"/)
 })
 
 test('scale_instance moves a Postgres to another Postgres plan', async () => {

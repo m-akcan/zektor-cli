@@ -12,7 +12,7 @@ const lines = (dir, client) => readFileSync(join(dir, `${client}.out`), 'utf8').
 
 test('db create takes a MariaDB plan and mariadb@12.3', async () => {
     const before = api.requests.length
-    const r = await runCli(['db', 'create', '--name=m', '--tier=AKMD-10', '--region=fsn1', '--engine=mariadb@12.3', '--json'], env(api.url))
+    const r = await runCli(['db', 'create', '--name=m', '--tier=MD-10', '--region=fsn1', '--engine=mariadb@12.3', '--json'], env(api.url))
     assert.equal(r.code, 0, r.stderr)
     const created = api.requests.slice(before).find((q) => q.method === 'POST' && q.path === '/api/instances')
     assert.deepEqual(created.body, { name: 'm', location: 1, priceId: 18, dockerImageId: 8 })
@@ -21,7 +21,7 @@ test('db create takes a MariaDB plan and mariadb@12.3', async () => {
 test('db create without --tier lists the MariaDB plans with the Postgres ones', async () => {
     const r = await runCli(['db', 'create', '--name=m', '--region=fsn1'], env(api.url))
     assert.equal(r.code, 1)
-    assert.match(r.stderr, /AKPG-5 \(€5\/mo\), AKPG-10 \(€12\/mo\), AKMD-10 \(€12\/mo\), AKMD-20 \(€20\/mo\)/)
+    assert.match(r.stderr, /AKPG-5 \(€5\/mo\), AKPG-10 \(€12\/mo\), MD-10 \(€12\/mo\), MD-20 \(€20\/mo\)/)
     assert.doesNotMatch(r.stderr, /AKVK/)
 })
 
@@ -71,7 +71,7 @@ test('storage show works for a MariaDB', async () => {
 
 test('scale refuses a MariaDB before asking anything', async () => {
     const before = api.writes().length
-    const r = await runCli(['scale', '42', '--tier=AKMD-20', '--yes'], env(api.url))
+    const r = await runCli(['scale', '42', '--tier=MD-20', '--yes'], env(api.url))
     assert.equal(r.code, 1)
     assert.match(r.stderr, /maria-one runs MariaDB, which can't change plans yet/)
     assert.equal(api.writes().length, before)
@@ -79,9 +79,9 @@ test('scale refuses a MariaDB before asking anything', async () => {
 
 test('scale refuses moving a Postgres to a MariaDB plan', async () => {
     const before = api.writes().length
-    const r = await runCli(['scale', '41', '--tier=AKMD-10', '--yes'], env(api.url))
+    const r = await runCli(['scale', '41', '--tier=MD-10', '--yes'], env(api.url))
     assert.equal(r.code, 1)
-    assert.match(r.stderr, /Unknown postgres plan "AKMD-10"/)
+    assert.match(r.stderr, /Unknown postgres plan "MD-10"/)
     assert.equal(api.writes().length, before)
 })
 

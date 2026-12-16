@@ -17,9 +17,9 @@ export const TIERS = [
       dockerImages: [image(1, 'ghcr.io/cloudnative-pg/postgresql:17.6-standard-trixie')] },
     { id: 4, name: 'AKPG-10', monthlyPriceEur: 12, product: 'postgres', productGroup: 'database', memoryMb: 1024, storageMb: 5120,
       dockerImages: [image(1, 'ghcr.io/cloudnative-pg/postgresql:17.6-standard-trixie')] },
-    { id: 18, name: 'AKMD-10', monthlyPriceEur: 12, product: 'mariadb', productGroup: 'database', memoryMb: 1024, storageMb: 5120,
+    { id: 18, name: 'MD-10', monthlyPriceEur: 12, product: 'mariadb', productGroup: 'database', memoryMb: 1024, storageMb: 5120,
       dockerImages: [image(8, 'mariadb:12.3.3')] },
-    { id: 19, name: 'AKMD-20', monthlyPriceEur: 20, product: 'mariadb', productGroup: 'database', memoryMb: 2048, storageMb: 5120,
+    { id: 19, name: 'MD-20', monthlyPriceEur: 20, product: 'mariadb', productGroup: 'database', memoryMb: 2048, storageMb: 5120,
       dockerImages: [image(8, 'mariadb:12.3.3')] },
     { id: 1, name: 'AKVK-1', monthlyPriceEur: 2, product: 'valkey', productGroup: 'cache', memoryMb: 128, storageMb: null,
       dockerImages: [image(2, 'valkey/valkey:9-alpine')] },
@@ -34,7 +34,7 @@ const storageFields = {
 
 export const INSTANCES = {
     41: { id: 41, name: 'pg-one', status: 'active', port: 5432, createdAt: '2026-12-01T00:00:00Z', location: 'fsn1', pricingTier: tier('AKPG-5'), ...storageFields },
-    42: { id: 42, name: 'maria-one', status: 'active', port: 3306, createdAt: '2026-12-15T00:00:00Z', location: 'fsn1', pricingTier: tier('AKMD-10'), ...storageFields },
+    42: { id: 42, name: 'maria-one', status: 'active', port: 3306, createdAt: '2026-12-15T00:00:00Z', location: 'fsn1', pricingTier: tier('MD-10'), ...storageFields },
     // No plan in the answer: only the connection string says MariaDB.
     44: { id: 44, name: 'maria-bare', status: 'active', port: 3306, createdAt: '2026-12-15T00:00:00Z', location: 'fsn1', ...storageFields },
     43: { id: 43, name: 'cache-one', status: 'active', port: 6379, createdAt: '2026-12-01T00:00:00Z', location: 'fsn1', pricingTier: tier('AKVK-1') },
