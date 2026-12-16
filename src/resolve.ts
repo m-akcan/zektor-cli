@@ -59,21 +59,25 @@ function compareVersions(a: string, b: string): number {
     return 0
 }
 
-/** Plan by name, within one product group, listing the alternatives on a miss. */
-export function resolveTier(tiers: PricingTier[], group: string, name: string): PricingTier {
-    const withinGroup = tiers.filter((t) => t.productGroup === group)
+/**
+ * Plan by name, within one product group, listing the alternatives on a miss. With
+ * `product`, within that engine only: a Postgres can't move to a MariaDB plan, though
+ * both are in the database group.
+ */
+export function resolveTier(tiers: PricingTier[], group: string, name: string, product?: string): PricingTier {
+    const withinGroup = tiers.filter((t) => t.productGroup === group && (!product || t.product === product))
     const tier = withinGroup.find((t) => slug(t.name) === slug(name))
 
     if (!tier)
         throw new ResolutionError(
-            `Unknown ${group} plan "${name}". Available: ${options(withinGroup.map((t) => t.name))}`
+            `Unknown ${product ?? group} plan "${name}". Available: ${options(withinGroup.map((t) => t.name))}`
         )
 
     return tier
 }
 
 /**
- * `postgres@17` → the tier's docker image id, or undefined to take the default.
+ * `postgres@17` or `mariadb@12.3` → the tier's docker image id, or undefined to take the default.
  *
  * Accepts a major version as shorthand: `17` takes the plan's newest 17 minor, as the
  * dashboard does, because that is how people say it. Requiring `@17.12` would mean

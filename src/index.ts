@@ -67,8 +67,8 @@ function addCreate(parent: Command, group: 'database' | 'cache') {
         .command('create')
         .description(`Provision a ${group}`)
         .requiredOption('--name <name>', 'Instance name')
-        .option('--tier <plan>', 'Plan name, e.g. AKVK-1 (required)')
-        .option('--engine <engine>', 'Engine and optional version, e.g. postgres@17')
+        .option('--tier <plan>', 'Plan name, e.g. AKPG-5, AKMD-10 or AKVK-1 (required)')
+        .option('--engine <engine>', 'Engine and optional version, e.g. postgres@17 or mariadb@12.3')
         .option('--region <region>', 'Region name or city, e.g. fsn1 (required)')
         .option(
             '--copies <n>',
@@ -140,7 +140,7 @@ program
 
 const storage = program
     .command('storage')
-    .description('Postgres storage: size, growth (grow-only) and automatic growth')
+    .description('Postgres and MariaDB storage: size, growth (grow-only) and automatic growth')
 
 storage
     .command('show <id>')
@@ -313,7 +313,7 @@ program
 
 program
     .command('connect <id>')
-    .description('Open a redis-cli session, or print how to connect to Postgres')
+    .description('Open a redis-cli or mariadb session, or print how to connect to Postgres')
     .action(async (id) => {
         await connect(id)
     })

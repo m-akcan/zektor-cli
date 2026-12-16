@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
-import { api, type Instance, type StorageSettings } from './api.js'
+import { api, type Instance, type RoleConnectionInfo, type StorageSettings } from './api.js'
 import { resolveApiUrl, resolveToken, tokenIsFromEnv } from './config.js'
 import { VERSION } from './version.js'
 import { haRefusal, imageVersion, resolveEngine, resolveLocation, resolveTier } from './resolve.js'
@@ -138,27 +138,55 @@ function storage(i: Instance) {
     }
 }
 
-/** Storage is a Postgres concept; a cache is sized by its plan and has no volume. */
-async function postgresInstance(id: number): Promise<Instance> {
+/** A role or user with its password, as create_role and rotate_role_password return it. */
+const credential = (instance: Instance, role: RoleConnectionInfo) => ({
+    instanceId: instance.id,
+    engine: instance.pricingTier?.product ?? null,
+    roleId: role.roleId,
+    name: role.name,
+    user: role.user,
+    host: role.host,
+    port: role.port,
+    password: role.password,
+    connectionString: role.connectionString,
+    note: 'Shown once and not recoverable. rotate_role_password sets a new one if it is lost.',
+})
+
+/** Storage is a Postgres and MariaDB concept; a cache is sized by its plan and has no volume. */
+async function storageInstance(id: number): Promise<Instance> {
     const instance = await api.getInstance(id)
     const product = instance.pricingTier?.product
 
-    if (product && product !== 'postgres')
+    if (product && product !== 'postgres' && product !== 'mariadb')
         throw new Error(
-            `${instance.name} runs ${product}. Storage is configurable on Postgres instances only — ` +
+            `${instance.name} runs ${product}. Storage is configurable on PostgreSQL and MariaDB instances only — ` +
                 'a cache is sized by its plan, so use scale_instance instead.'
         )
 
     return instance
 }
 
-/** Parameters and extensions are Postgres settings; a cache has neither. */
+/** Features only PostgreSQL has: a cache has none of them, and a MariaDB none yet. */
 async function postgresOnly(id: number, what: string): Promise<Instance> {
     const instance = await api.getInstance(id)
     const product = instance.pricingTier?.product
 
     if (product && product !== 'postgres')
         throw new Error(`${instance.name} runs ${product}. ${what} are a PostgreSQL feature.`)
+
+    return instance
+}
+
+/** Roles are a database's; a cache has one password, which get_connection returns. */
+async function databaseInstance(id: number): Promise<Instance> {
+    const instance = await api.getInstance(id)
+    const product = instance.pricingTier?.product
+
+    if (product !== 'postgres' && product !== 'mariadb')
+        throw new Error(
+            `${instance.name} runs ${product ?? 'an unknown engine'}. Roles and users belong to ` +
+                'PostgreSQL and MariaDB databases; for a cache, get_connection returns its password.'
+        )
 
     return instance
 }
@@ -174,7 +202,8 @@ export async function startMcpServer(): Promise<void> {
         { name: 'zektor', version: VERSION },
         {
             instructions:
-                'Manages Zektor.io databases (PostgreSQL) and caches (Valkey/Redis).\n\n' +
+                'Manages Zektor.io databases (PostgreSQL, and MariaDB where list_plans offers its ' +
+                'plans) and caches (Valkey/Redis).\n\n' +
                 'Instances are addressed by numeric id — call list_instances to find one. ' +
                 'A plan ("pricing tier") fixes the engine, memory and price; storage starts at ' +
                 'what the plan includes and can grow (never shrink), at €0.15/GB/month net above ' +
@@ -197,10 +226,13 @@ export async function startMcpServer(): Promise<void> {
                 'copies it live; get_import shows progress; switch_import, once every table is ' +
                 'copied, makes the other database read-only and this one the one to use; ' +
                 'cancel_import ends it.\n\n' +
-                'Storage tools apply to PostgreSQL only. PostgreSQL passwords are never ' +
-                'retrievable: they are shown once when a role is created or rotated and are ' +
-                'not stored, so get_connection returns a usable connection string for caches ' +
-                'but only host and port for PostgreSQL.',
+                'Storage tools apply to PostgreSQL and MariaDB. PostgreSQL and MariaDB passwords ' +
+                'are never retrievable: they are shown once when a role or user is created or ' +
+                'rotated and are not stored, so get_connection returns a usable connection string ' +
+                'for caches but only host, port and user for databases. create_role and ' +
+                'rotate_role_password return a password, once.\n\n' +
+                'MariaDB has no plan changes, branches, imports, settings, extensions, live ' +
+                'connections, expiring users or high availability yet; those tools refuse it.',
         }
     )
 
@@ -468,7 +500,11 @@ export async function startMcpServer(): Promise<void> {
             inputSchema: { id: instanceId },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
-        async ({ id }) => guarded(async () => api.listConnections(id))
+        async ({ id }) =>
+            guarded(async () => {
+                await postgresOnly(id, 'Live connections')
+                return api.listConnections(id)
+            })
     )
 
     server.registerTool(
@@ -483,6 +519,7 @@ export async function startMcpServer(): Promise<void> {
         },
         async ({ id, pid }) =>
             guarded(async () => {
+                await postgresOnly(id, 'Live connections')
                 await api.cancelConnection(id, pid)
                 return { instanceId: id, pid, cancelled: true }
             })
@@ -518,7 +555,8 @@ export async function startMcpServer(): Promise<void> {
         {
             title: 'List available plans',
             description:
-                'The plans an instance can be created on or scaled to, with price, engine, ' +
+                'The plans an instance can be created on or scaled to, with price, engine ' +
+                '(postgres, mariadb or valkey), ' +
                 'memory, storage and the engine versions each one can run. Call this before ' +
                 'create_instance or scale_instance rather than guessing a plan name.',
             inputSchema: {
@@ -588,7 +626,10 @@ export async function startMcpServer(): Promise<void> {
                 'be stored or logged.\n\n' +
                 'For PostgreSQL there is no password to return — one is shown only when a role ' +
                 'is created, and the server does not keep it — so the result carries host, port ' +
-                'and database. Use create_ephemeral_role to obtain a usable credential.',
+                'and database. Use create_ephemeral_role to obtain a usable credential.\n\n' +
+                'For MariaDB the result carries host, port 3306, database app and the owner ' +
+                'user, without a password, for the same reason. Use create_role for a new user, ' +
+                'or rotate_role_password for a new password of an existing one.',
             inputSchema: { id: instanceId },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
@@ -599,6 +640,25 @@ export async function startMcpServer(): Promise<void> {
                 if (instance.status !== 'active') throw new Error(whyNotActive(instance))
 
                 const connection = await api.getConnection(id)
+
+                // Before the Postgres check: a MariaDB's answer has a connection string, but
+                // one without a password, and nothing in it says MariaDB.
+                if (instance.pricingTier?.product === 'mariadb')
+                    return {
+                        engine: 'mariadb',
+                        host: connection.host,
+                        port: connection.port,
+                        database: 'app',
+                        username: connection.user ?? null,
+                        password: null,
+                        connectionString: null,
+                        tls: 'required',
+                        note:
+                            'MariaDB passwords are not stored and cannot be read back. Call create_role ' +
+                            'for a new user, or rotate_role_password (list_roles names the users) for a ' +
+                            'new password; either returns mysql://user:password@host:3306/app?ssl-mode=REQUIRED ' +
+                            'once. Connections without TLS are refused.',
+                    }
 
                 if (connection.type === 'postgres' || !connection.connectionString)
                     return {
@@ -631,6 +691,8 @@ export async function startMcpServer(): Promise<void> {
             description:
                 'Provisions a database or cache. THIS COSTS MONEY — the plan is billed monthly ' +
                 'from creation until the instance is deleted.\n\n' +
+                'The plan fixes the engine: AKPG plans run PostgreSQL, AKMD plans MariaDB (where ' +
+                'list_plans offers them), AKVK plans Valkey.\n\n' +
                 'High availability: `copies` 3 (PostgreSQL only, on a plan list_regions shows in ' +
                 'haPlans for the region) runs each copy on its own server with automatic failover; ' +
                 'EVERY COPY IS BILLED AS A DATABASE, and it cannot be switched off later. The first ' +
@@ -641,14 +703,19 @@ export async function startMcpServer(): Promise<void> {
                 'get_action with the actionId until it reports "Success" (the instance is then ' +
                 '"active") or "Failure".',
             inputSchema: {
-                group: z.enum(['database', 'cache']).describe('database for PostgreSQL, cache for Valkey/Redis'),
+                group: z
+                    .enum(['database', 'cache'])
+                    .describe('database for PostgreSQL or MariaDB, cache for Valkey/Redis'),
                 name: z.string().min(1).describe('Instance name'),
-                tier: z.string().describe('Plan name from list_plans, e.g. AKPG-5'),
+                tier: z.string().describe('Plan name from list_plans, e.g. AKPG-5 or AKMD-10'),
                 region: z.string().describe('Region (e.g. germany), location (fsn1) or city from list_regions. Required: there is no default.'),
                 engine: z
                     .string()
                     .optional()
-                    .describe('Engine version, e.g. "postgres@17" or just "17". Omit for the default.'),
+                    .describe(
+                        'Engine and version, e.g. "postgres@17", "mariadb@12.3", "mariadb" or just "17". ' +
+                            'Must match the plan\'s engine. Omit for the default.'
+                    ),
                 copies: z
                     .union([z.literal(1), z.literal(3)])
                     .optional()
@@ -661,12 +728,12 @@ export async function startMcpServer(): Promise<void> {
                 const tiers = await api.listTiers()
                 const plan = resolveTier(tiers, group, tier)
 
-                // A bare "17" is a version, not an engine name. The CLI gets the
-                // engine for free from the `product@version` grammar; here the
-                // field is free text, so accept both spellings.
+                // A bare "17" is a version, not an engine name, and a bare "mariadb" an
+                // engine. The CLI gets this for free from the `product@version` grammar;
+                // here the field is free text, so accept every spelling.
                 const dockerImageId = resolveEngine(
                     plan,
-                    engine && !engine.includes('@') ? `${plan.product}@${engine}` : engine
+                    engine && /^\d/.test(engine) ? `${plan.product}@${engine}` : engine
                 )
 
                 const locations = await api.listLocations()
@@ -707,7 +774,8 @@ export async function startMcpServer(): Promise<void> {
         {
             title: 'Move an instance to another plan',
             description:
-                'Changes the plan an instance runs on, which changes what it costs. ' +
+                'Changes the plan an instance runs on, which changes what it costs. Not for MariaDB ' +
+                'yet; the target plan must run the same engine. ' +
                 'Scaling DOWN reduces memory; storage stays (it never shrinks) and GB above the ' +
                 'smaller plan are billed at €0.15/GB/month. If the instance is using more memory ' +
                 'than the smaller plan provides, that becomes a problem during the move. Check ' +
@@ -732,7 +800,10 @@ export async function startMcpServer(): Promise<void> {
                 const current = instance.pricingTier
                 if (!current) throw new Error(`Cannot read the current plan for ${instance.name}.`)
 
-                const target = resolveTier(await api.listTiers(), current.productGroup, tier)
+                if (current.product === 'mariadb')
+                    throw new Error(`${instance.name} runs MariaDB, which can't change plans yet.`)
+
+                const target = resolveTier(await api.listTiers(), current.productGroup, tier, current.product)
 
                 if (target.id === current.id)
                     throw new Error(`${instance.name} is already on ${current.name}.`)
@@ -769,13 +840,14 @@ export async function startMcpServer(): Promise<void> {
         {
             title: 'List an instance\'s branches',
             description:
-                'The instance\'s cluster: the default database and every branch forked from '
-                + 'it. `isDefault` marks the one promotion would replace.',
+                'PostgreSQL only. The instance\'s cluster: the default database and every branch '
+                + 'forked from it. `isDefault` marks the one promotion would replace.',
             inputSchema: { id: instanceId },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
         async ({ id }) =>
             guarded(async () => {
+                await postgresOnly(id, 'Branches')
                 const cluster = await api.getCluster(id)
                 return {
                     clusterId: cluster.id,
@@ -836,7 +908,7 @@ export async function startMcpServer(): Promise<void> {
                     )
 
                 const plan = tier
-                    ? resolveTier(await api.listTiers(), 'database', tier)
+                    ? resolveTier(await api.listTiers(), 'database', tier, 'postgres')
                     : source.pricingTier
 
                 // No location: a branch is a clone in its source's pool, so the backend
@@ -971,7 +1043,8 @@ export async function startMcpServer(): Promise<void> {
             title: 'Create a temporary PostgreSQL login',
             description:
                 'RETURNS A LIVE CREDENTIAL. Creates a PostgreSQL role that stops working by ' +
-                'itself after ttl_seconds and is then removed.\n\n' +
+                'itself after ttl_seconds and is then removed. PostgreSQL only: for MariaDB, ' +
+                'use create_role.\n\n' +
                 'This is the way to connect to a PostgreSQL instance: passwords are never ' +
                 'stored, so get_connection cannot return one. The expiry is enforced by ' +
                 'PostgreSQL itself, so the credential dies on time whether or not anything ' +
@@ -997,6 +1070,12 @@ export async function startMcpServer(): Promise<void> {
         async ({ id, ttl_seconds, name }) =>
             guarded(async () => {
                 const instance = await api.getInstance(id)
+
+                if (instance.pricingTier?.product === 'mariadb')
+                    throw new Error(
+                        `${instance.name} runs MariaDB, which has no expiring users yet. create_role ` +
+                            'makes a permanent one; remove it in the dashboard when it is no longer needed.'
+                    )
 
                 if (instance.pricingTier?.product !== 'postgres')
                     throw new Error(
@@ -1046,6 +1125,92 @@ export async function startMcpServer(): Promise<void> {
             })
     )
 
+    server.registerTool(
+        'list_roles',
+        {
+            title: 'List roles or users',
+            description:
+                'The login roles of a PostgreSQL database, or the users of a MariaDB, with their ' +
+                'id and connection user (username). No passwords: they are not stored.',
+            inputSchema: { id: instanceId },
+            annotations: { readOnlyHint: true, openWorldHint: true },
+        },
+        async ({ id }) =>
+            guarded(async () => {
+                await databaseInstance(id)
+                return (await api.listRoles(id)).map((r) => ({
+                    roleId: r.id,
+                    name: r.name,
+                    username: r.username,
+                    isDefault: r.isDefault,
+                    createdAt: r.createdAt,
+                    expiresAt: r.expiresAt ?? null,
+                }))
+            })
+    )
+
+    server.registerTool(
+        'create_role',
+        {
+            title: 'Create a role or user',
+            description:
+                'RETURNS A LIVE CREDENTIAL. Creates a permanent login on a PostgreSQL database ' +
+                '(a role) or a MariaDB (a user, with all rights on its databases), and returns its ' +
+                'password and connection string. It keeps working until it is removed in the ' +
+                'dashboard; for a PostgreSQL login that removes itself, use create_ephemeral_role.\n\n' +
+                'The password is returned once and exists nowhere else. Treat it as a secret and ' +
+                'do not repeat it anywhere it would be stored or logged.',
+            inputSchema: {
+                id: instanceId,
+                name: z
+                    .string()
+                    .min(1)
+                    .max(63)
+                    .describe('Name: starts with a letter; letters, digits, hyphens and underscores'),
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+        },
+        async ({ id, name }) =>
+            guarded(async () => {
+                const instance = await databaseInstance(id)
+                if (instance.status !== 'active') throw new Error(whyNotActive(instance))
+
+                return credential(instance, await api.createRole(id, { name }))
+            })
+    )
+
+    server.registerTool(
+        'rotate_role_password',
+        {
+            title: 'Give a role or user a new password',
+            description:
+                'RETURNS A LIVE CREDENTIAL. Sets a new password for a PostgreSQL role or MariaDB ' +
+                'user from list_roles and returns it with a connection string. THE OLD PASSWORD ' +
+                'STOPS WORKING: every app using it loses its connection until it is given the new ' +
+                'one.\n\n' +
+                'The password is returned once and exists nowhere else. Treat it as a secret and ' +
+                'do not repeat it anywhere it would be stored or logged.',
+            inputSchema: {
+                id: instanceId,
+                role_id: z.coerce.number().int().positive().describe('roleId from list_roles'),
+                confirm_name: confirmName,
+            },
+            annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+        },
+        async ({ id, role_id, confirm_name }) =>
+            guarded(async () => {
+                const instance = await databaseInstance(id)
+
+                if (confirm_name !== instance.name)
+                    throw new Error(
+                        `confirm_name "${confirm_name}" does not match instance #${id}, which is ` +
+                            `"${instance.name}". Nothing was changed.`
+                    )
+
+                return credential(instance, await api.rotateRolePassword(id, role_id))
+            })
+    )
+
     const connectionString = z
         .string()
         .describe('Connection string of the database to import, postgresql://user:password@host:5432/dbname')
@@ -1062,7 +1227,11 @@ export async function startMcpServer(): Promise<void> {
             inputSchema: { id: instanceId, connection_string: connectionString },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
-        async ({ id, connection_string }) => guarded(() => api.checkImport(id, connection_string))
+        async ({ id, connection_string }) =>
+            guarded(async () => {
+                await postgresOnly(id, 'Imports')
+                return api.checkImport(id, connection_string)
+            })
     )
 
     server.registerTool(
@@ -1088,7 +1257,7 @@ export async function startMcpServer(): Promise<void> {
         },
         async ({ id, connection_string, allow_replica_identity_full, confirm_name }) =>
             guarded(async () => {
-                const instance = await api.getInstance(id)
+                const instance = await postgresOnly(id, 'Imports')
                 if (confirm_name !== instance.name)
                     throw new Error(`confirm_name "${confirm_name}" does not match instance #${id}, which is "${instance.name}". Nothing was started.`)
                 return api.startImport(id, connection_string, allow_replica_identity_full)
@@ -1106,7 +1275,11 @@ export async function startMcpServer(): Promise<void> {
             inputSchema: { id: instanceId },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
-        async ({ id }) => guarded(async () => (await api.getImport(id)) ?? null)
+        async ({ id }) =>
+            guarded(async () => {
+                await postgresOnly(id, 'Imports')
+                return (await api.getImport(id)) ?? null
+            })
     )
 
     server.registerTool(
@@ -1128,7 +1301,7 @@ export async function startMcpServer(): Promise<void> {
         },
         async ({ id, app_stopped, confirm_name }) =>
             guarded(async () => {
-                const instance = await api.getInstance(id)
+                const instance = await postgresOnly(id, 'Imports')
                 if (confirm_name !== instance.name)
                     throw new Error(`confirm_name "${confirm_name}" does not match instance #${id}, which is "${instance.name}". Nothing was switched.`)
                 return api.switchImport(id, app_stopped)
@@ -1147,7 +1320,7 @@ export async function startMcpServer(): Promise<void> {
         },
         async ({ id, confirm_name }) =>
             guarded(async () => {
-                const instance = await api.getInstance(id)
+                const instance = await postgresOnly(id, 'Imports')
                 if (confirm_name !== instance.name)
                     throw new Error(`confirm_name "${confirm_name}" does not match instance #${id}, which is "${instance.name}". Nothing was cancelled.`)
                 return api.cancelImport(id)
@@ -1160,13 +1333,13 @@ export async function startMcpServer(): Promise<void> {
             title: 'Show storage and automatic growth',
             description:
                 'Size, usage, included storage, what is billed above the plan (net €/month), and ' +
-                'automatic growth for a PostgreSQL instance.',
+                'automatic growth for a PostgreSQL or MariaDB instance.',
             inputSchema: { id: instanceId },
             annotations: { readOnlyHint: true, openWorldHint: true },
         },
         async ({ id }) =>
             guarded(async () => {
-                const instance = await postgresInstance(id)
+                const instance = await storageInstance(id)
                 return { instanceId: instance.id, name: instance.name, ...storage(instance) }
             })
     )
@@ -1176,7 +1349,7 @@ export async function startMcpServer(): Promise<void> {
         {
             title: 'Grow storage',
             description:
-                'Grows the storage of a PostgreSQL instance to size_gb (larger than now, at most ' +
+                'Grows the storage of a PostgreSQL or MariaDB instance to size_gb (larger than now, at most ' +
                 '1000 GB). Storage only grows: this can\'t be undone, not even by moving to a ' +
                 'smaller plan. Each GB above the plan\'s included storage costs €0.15/month net, ' +
                 'prorated by the hour; get_storage shows the current figures.',
@@ -1194,7 +1367,7 @@ export async function startMcpServer(): Promise<void> {
         },
         async ({ id, size_gb, confirm_name }) =>
             guarded(async () => {
-                const instance = await postgresInstance(id)
+                const instance = await storageInstance(id)
 
                 if (confirm_name !== instance.name)
                     throw new Error(
@@ -1228,7 +1401,7 @@ export async function startMcpServer(): Promise<void> {
         {
             title: 'Configure automatic storage growth',
             description:
-                'Turns automatic storage growth on or off for a PostgreSQL instance and sets its ' +
+                'Turns automatic storage growth on or off for a PostgreSQL or MariaDB instance and sets its ' +
                 'limit. When on, at 80% full storage grows to the larger of +5 GB or 70% full, ' +
                 'never above limit_gb, which is required to turn it on; each grow is permanent ' +
                 'and billed like resize_storage. A limit can be raised or lowered but not cleared. ' +
@@ -1247,7 +1420,7 @@ export async function startMcpServer(): Promise<void> {
         },
         async ({ id, enabled, limit_gb }) =>
             guarded(async () => {
-                const instance = await postgresInstance(id)
+                const instance = await storageInstance(id)
 
                 const settings: StorageSettings = {}
                 if (enabled !== undefined) settings.enableAutoScale = enabled
