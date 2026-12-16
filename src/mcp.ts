@@ -690,7 +690,7 @@ export async function startMcpServer(): Promise<void> {
             description:
                 'Provisions a database or cache. THIS COSTS MONEY — the plan is billed monthly ' +
                 'from creation until the instance is deleted.\n\n' +
-                'The plan fixes the engine: AKPG plans run PostgreSQL, AKMD plans MariaDB (where ' +
+                'The plan fixes the engine: AKPG plans run PostgreSQL, MD plans MariaDB (where ' +
                 'list_plans offers them), AKVK plans Valkey.\n\n' +
                 'High availability: `copies` 3 (PostgreSQL only, on a plan list_regions shows in ' +
                 'haPlans for the region) runs each copy on its own server with automatic failover; ' +
@@ -706,7 +706,7 @@ export async function startMcpServer(): Promise<void> {
                     .enum(['database', 'cache'])
                     .describe('database for PostgreSQL or MariaDB, cache for Valkey/Redis'),
                 name: z.string().min(1).describe('Instance name'),
-                tier: z.string().describe('Plan name from list_plans, e.g. AKPG-5 or AKMD-10'),
+                tier: z.string().describe('Plan name from list_plans, e.g. AKPG-5 or MD-10'),
                 region: z.string().describe('Region (e.g. germany), location (fsn1) or city from list_regions. Required: there is no default.'),
                 engine: z
                     .string()

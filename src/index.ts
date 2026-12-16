@@ -67,7 +67,7 @@ function addCreate(parent: Command, group: 'database' | 'cache') {
         .command('create')
         .description(`Provision a ${group}`)
         .requiredOption('--name <name>', 'Instance name')
-        .option('--tier <plan>', 'Plan name, e.g. AKPG-5, AKMD-10 or AKVK-1 (required)')
+        .option('--tier <plan>', 'Plan name, e.g. AKPG-5, MD-10 or AKVK-1 (required)')
         .option('--engine <engine>', 'Engine and optional version, e.g. postgres@17 or mariadb@12.3')
         .option('--region <region>', 'Region name or city, e.g. fsn1 (required)')
         .option(

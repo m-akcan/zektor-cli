@@ -93,7 +93,7 @@ zektor db create --name=my-db --tier=AKPG-5 --region=germany --engine=postgres@1
 
 `--tier`, `--region` and `--engine` take the names you see in the dashboard and
 are resolved to ids for you. Where your account is offered MariaDB, its plans
-(AKMD-10 to AKMD-160) are database plans too: `--tier=AKMD-10 --engine=mariadb@12.3`. `--tier` and `--region` are required; leave one out
+(MD-10 to MD-160) are database plans too: `--tier=MD-10 --engine=mariadb@12.3`. `--tier` and `--region` are required; leave one out
 or pass a wrong one and the error lists what is valid.
 
 Creating runs in the background. Add `--wait` to block until the instance is
