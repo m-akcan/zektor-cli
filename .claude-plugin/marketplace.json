@@ -1,0 +1,12 @@
+{
+  "name": "zektor",
+  "owner": { "name": "Muhammed Akcan", "url": "https://zektor.io" },
+  "description": "The Zektor.io plugin for Claude",
+  "plugins": [
+    {
+      "name": "zektor",
+      "source": "./plugin",
+      "description": "Create a free trial Postgres database without an account, and look after the Postgres, MariaDB and Valkey instances on your Zektor.io account."
+    }
+  ]
+}

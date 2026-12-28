@@ -1,0 +1,18 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "zektor",
+  "displayName": "Zektor",
+  "version": "1.0.0",
+  "description": "Create a free trial Postgres database without an account, and look after the Postgres, MariaDB and Valkey instances on your Zektor.io account.",
+  "logo": ".claude-plugin/icon.png",
+  "suggestedPrompts": [
+    "Create a trial Postgres database and set up tables for a booking app",
+    "Which of my databases is closest to its storage limit?",
+    "Show the queries running on my production database and tell me which one has run longest"
+  ],
+  "author": { "name": "Muhammed Akcan", "url": "https://zektor.io" },
+  "homepage": "https://zektor.io",
+  "repository": "https://github.com/m-akcan/zektor-cli",
+  "license": "MIT",
+  "keywords": ["postgres", "mariadb", "valkey", "redis", "database"]
+}

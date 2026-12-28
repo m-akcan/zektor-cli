@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "zektor": {
+      "command": "npx",
+      "args": ["-y", "zektor@1.13.0", "mcp"],
+      "env": {
+        "ZEKTOR_TOKEN": "${user_config.token}",
+        "ZEKTOR_MCP_NO_SPENDING": "1"
+      }
+    }
+  }
+}

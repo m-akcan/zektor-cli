@@ -76,8 +76,9 @@ psql "$(npx zektor try)"
 
 `zektor try` prints a connection string on stdout and, on stderr, how long it works
 and a claim link. The database accepts connections for 60 minutes. Open the claim
-link within 3 hours, sign up and add a payment method, and the data moves into a
-database of your own; otherwise it is deleted. Up to 200 MB and 3 connections, no
+link within 3 hours and sign up: with a confirmed email you can keep it free for 7 days,
+once per account, and with a payment method the data moves into a paid database of your
+own. Otherwise it is deleted. Up to 200 MB and 3 connections, no
 superuser (trusted extensions such as `pgcrypto` work), and 3 trials per network per
 day. `--json` prints all of it as JSON. The same is available without the CLI:
 
@@ -291,6 +292,7 @@ continuing past an error the shell never saw.
 | `ZEKTOR_API_URL` | API base URL. Defaults to `https://api.zektor.io`. |
 | `XDG_CONFIG_HOME` | Honoured when set; config lives under `$XDG_CONFIG_HOME/zektor/`. |
 | `ZEKTOR_MCP_ALLOW_DESTRUCTIVE` | Set to `1` to register `delete_instance` and `rotate_role_password` on the MCP server. Unset, the tools do not exist. |
+| `ZEKTOR_MCP_NO_SPENDING` | Set to `1` to leave out the MCP tools that can raise the bill: `create_instance`, `scale_instance`, `create_branch`, `promote_branch`, `set_branch_expiry`, `resize_storage` and `set_autoscale`. |
 
 ## Roadmap
 
