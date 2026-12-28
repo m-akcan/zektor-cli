@@ -43,6 +43,9 @@ import {
 /** Deletion is opt-in, read once at startup so the tool list tells the truth. */
 const allowDestructive = process.env.ZEKTOR_MCP_ALLOW_DESTRUCTIVE === '1'
 
+/** Leaves out every tool that can raise the bill. The Claude plugin sets it. */
+const noSpending = process.env.ZEKTOR_MCP_NO_SPENDING === '1'
+
 type ToolResult = {
     content: { type: 'text'; text: string }[]
     isError?: boolean
@@ -202,6 +205,11 @@ export async function startMcpServer(): Promise<void> {
         { name: 'zektor', version: VERSION },
         {
             instructions:
+                (noSpending
+                    ? 'This server has no tools that raise the bill: it cannot create paid instances or ' +
+                      'branches, change plans or grow storage. For those, send the user to ' +
+                      'https://zektor.io/dashboard.\n\n'
+                    : '') +
                 'Manages Zektor.io databases (PostgreSQL, and MariaDB where list_plans offers its ' +
                 'plans) and caches (Valkey/Redis).\n\n' +
                 'Instances are addressed by numeric id — call list_instances to find one. ' +
@@ -236,6 +244,12 @@ export async function startMcpServer(): Promise<void> {
                 'connections, expiring users or high availability yet; those tools refuse it.',
         }
     )
+
+    const registerPaidTool: typeof server.registerTool = (name, config, handler) => {
+        const tool = server.registerTool(name, config, handler)
+        if (noSpending) tool.remove()
+        return tool
+    }
 
     server.registerTool(
         'whoami',
@@ -683,7 +697,7 @@ export async function startMcpServer(): Promise<void> {
             })
     )
 
-    server.registerTool(
+    registerPaidTool(
         'create_instance',
         {
             title: 'Create an instance',
@@ -768,7 +782,7 @@ export async function startMcpServer(): Promise<void> {
             })
     )
 
-    server.registerTool(
+    registerPaidTool(
         'scale_instance',
         {
             title: 'Move an instance to another plan',
@@ -864,7 +878,7 @@ export async function startMcpServer(): Promise<void> {
             })
     )
 
-    server.registerTool(
+    registerPaidTool(
         'create_branch',
         {
             title: 'Branch a PostgreSQL database',
@@ -936,7 +950,7 @@ export async function startMcpServer(): Promise<void> {
             })
     )
 
-    server.registerTool(
+    registerPaidTool(
         'set_branch_expiry',
         {
             title: 'Change when a branch expires',
@@ -1005,7 +1019,7 @@ export async function startMcpServer(): Promise<void> {
             })
     )
 
-    server.registerTool(
+    registerPaidTool(
         'promote_branch',
         {
             title: 'Make a branch the default',
@@ -1366,7 +1380,7 @@ export async function startMcpServer(): Promise<void> {
             })
     )
 
-    server.registerTool(
+    registerPaidTool(
         'resize_storage',
         {
             title: 'Grow storage',
@@ -1418,7 +1432,7 @@ export async function startMcpServer(): Promise<void> {
             })
     )
 
-    server.registerTool(
+    registerPaidTool(
         'set_autoscale',
         {
             title: 'Configure automatic storage growth',
@@ -1471,8 +1485,9 @@ export async function startMcpServer(): Promise<void> {
                     'Creates a PostgreSQL database for the next 60 minutes, with no account or ' +
                     'token. Returns a connection string and a claim URL. The connection stops ' +
                     'working after connectUntil; the data is deleted after claimUntil unless the ' +
-                    'user opens the claim URL, signs up and adds a payment method, which moves the ' +
-                    'data into a database of their own. Give the claim URL to the user: it is shown ' +
+                    'user opens the claim URL and signs up. With a confirmed email they can keep it ' +
+                    'free for 7 days, once per account; with a payment method the data moves into a ' +
+                    'paid database of their own. Give the claim URL to the user: it is shown ' +
                     'once. Limits: 200 MB, 3 connections, 30-second statements, no superuser; ' +
                     'trusted extensions such as pgcrypto work. At most 3 trials per network per day.',
                 annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -1529,6 +1544,7 @@ export async function startMcpServer(): Promise<void> {
             allowDestructive ? 'ENABLED' : 'disabled (set ZEKTOR_MCP_ALLOW_DESTRUCTIVE=1 to enable)'
         }\n`
     )
+    if (noSpending) process.stderr.write('zektor mcp: tools that raise the bill are left out (ZEKTOR_MCP_NO_SPENDING=1)\n')
 
     await server.connect(new StdioServerTransport())
 }

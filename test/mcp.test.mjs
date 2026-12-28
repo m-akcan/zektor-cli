@@ -144,6 +144,25 @@ test('rotate_role_password is not registered by default', async () => {
     assert.equal(tools.some((t) => t.name === 'delete_instance'), false)
 })
 
+test('ZEKTOR_MCP_NO_SPENDING leaves out exactly the tools that raise the bill', async () => {
+    const paid = ['create_branch', 'create_instance', 'promote_branch', 'resize_storage', 'scale_instance', 'set_autoscale', 'set_branch_expiry']
+    const noSpending = await startMcp(api.url, { ZEKTOR_MCP_NO_SPENDING: '1' })
+    try {
+        const names = async (c) => (await c.listTools()).tools.map((t) => t.name).sort()
+        const left = await names(noSpending)
+        assert.deepEqual((await names(client)).filter((n) => !left.includes(n)), paid)
+        assert.match(noSpending.getInstructions(), /no tools that raise the bill/)
+        assert.doesNotMatch(client.getInstructions(), /no tools that raise the bill/)
+
+        const before = api.requests.length
+        const r = await call(noSpending, 'create_instance', { group: 'database', name: 'x', tier: 'AKPG-5', region: 'fsn1' }).catch((e) => ({ isError: true, text: String(e) }))
+        assert.equal(r.isError, true)
+        assert.equal(api.requests.length, before)
+    } finally {
+        await noSpending.close()
+    }
+})
+
 test('rotate_role_password, when allowed, needs the role\'s username and returns the new password', async () => {
     const destructive = await startMcp(api.url, { ZEKTOR_MCP_ALLOW_DESTRUCTIVE: '1' })
     try {
