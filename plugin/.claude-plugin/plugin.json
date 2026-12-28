@@ -1,0 +1,26 @@
+{
+  "name": "zektor",
+  "displayName": "Zektor",
+  "version": "1.0.0",
+  "description": "Create a free trial Postgres database without an account, and look after the Postgres, MariaDB and Valkey instances on your Zektor.io account.",
+  "author": { "name": "Muhammed Akcan", "url": "https://zektor.io" },
+  "homepage": "https://zektor.io",
+  "repository": "https://github.com/m-akcan/zektor-cli",
+  "license": "MIT",
+  "keywords": ["postgres", "mariadb", "valkey", "redis", "database"],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/m-akcan/zektor-cli#mcp-server",
+  "supportUrl": "https://github.com/m-akcan/zektor-cli/issues",
+  "privacyPolicyUrl": "https://zektor.io/privacy",
+  "termsOfServiceUrl": "https://zektor.io/terms",
+  "userConfig": {
+    "token": {
+      "type": "string",
+      "title": "Access token",
+      "description": "From Settings, Access tokens on zektor.io. Leave empty to create trial databases only.",
+      "sensitive": true,
+      "required": false,
+      "default": ""
+    }
+  }
+}
