@@ -16,6 +16,12 @@ Use the `zektor` server's tools. If they aren't available, say that this plugin'
 
 If the tool isn't listed, the user is signed in. Work with an existing instance, or send them to https://zektor.io/dashboard to create one.
 
+## Connecting to Postgres
+
+The server accepts only TLS connections. If a client reports that, add `sslmode=require` to the connection string.
+
+The plugin has no tool that runs SQL. Use `psql`, or the Postgres client the user's project already has. If there is neither, offer to install one, such as `npm install pg`, and ask before you do.
+
 ## Databases on the account
 
 - Find the instance with `list_instances`; the other tools take its id.

@@ -1,7 +1,7 @@
 {
   "name": "zektor",
   "displayName": "Zektor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Create a free trial Postgres database without an account, and look after the Postgres, MariaDB and Valkey instances on your Zektor.io account.",
   "author": { "name": "Muhammed Akcan", "url": "https://zektor.io" },
   "homepage": "https://zektor.io",
