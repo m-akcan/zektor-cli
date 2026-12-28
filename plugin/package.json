@@ -1,0 +1,8 @@
+{
+  "name": "zektor-plugin",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "zektor": "1.13.0"
+  }
+}
