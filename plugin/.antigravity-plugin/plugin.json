@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "zektor",
   "displayName": "Zektor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Create a free trial Postgres database without an account, and look after the Postgres, MariaDB and Valkey instances on your Zektor.io account.",
   "logo": ".claude-plugin/icon.png",
   "suggestedPrompts": [
